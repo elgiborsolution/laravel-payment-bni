@@ -11,7 +11,7 @@ use Illuminate\Support\Facades\Log;
 
 /**
  * The single place that marks a BniBilling paid (callbacks, reconcile, QRIS query).
- * Locks the row, requires success status + exact amount (bcmath), and fires
+ * Locks the row, requires success status + the billing type's amount rule (bcmath), and fires
  * BniBillingPaid / BniPaymentMismatch once, after the outermost commit.
  */
 final class BniBillingSettler
@@ -20,7 +20,7 @@ final class BniBillingSettler
      * @param  Builder  $billing  query selecting the bill (row is locked)
      * @param  array  $statusAttributes  applied whenever the bill exists and is not yet paid
      * @param  array  $paidAttributes  applied (with status attributes) only when marked paid
-     * @return string unmatched|already_paid|pending|mismatch|paid
+     * @return string unmatched|already_paid|pending|partial|mismatch|paid
      */
     public static function apply(
         Builder $billing,
@@ -40,12 +40,15 @@ final class BniBillingSettler
                 ! $bill => 'unmatched',
                 $bill->paid_at !== null => 'already_paid',
                 ! $success => 'pending',
-                ! BniCallbackVerifier::amountsMatch($paidAmount, $bill->trx_amount) => 'mismatch',
-                default => 'paid',
+                default => self::amountOutcome($bill, $paidAmount, $payload),
             };
 
             if ($bill && $outcome !== 'already_paid') {
-                $attributes = $outcome === 'paid' ? $statusAttributes + $paidAttributes : $statusAttributes;
+                $attributes = match ($outcome) {
+                    'paid' => $statusAttributes + $paidAttributes,
+                    'partial' => $statusAttributes + ['payment_amount' => self::cumulative($paidAmount, $payload)],
+                    default => $statusAttributes,
+                };
                 if ($attributes) {
                     $bill->update($attributes);
                 }
@@ -65,6 +68,48 @@ final class BniBillingSettler
 
             return $outcome;
         });
+    }
+
+    /**
+     * BNI eCollection billing_type rules (trx_amount = billed amount):
+     *  c (closed) / qris / unknown: paid == trx_amount
+     *  o (open): any positive amount
+     *  m, n (minimum, open minimum): paid >= trx_amount
+     *  x (open maximum): 0 < paid <= trx_amount
+     *  i (installment): cumulative paid >= trx_amount, else 'partial' (amount recorded, not paid)
+     *
+     * @return string paid|partial|mismatch
+     */
+    public static function amountOutcome(BniBilling $bill, string $paidAmount, array $payload = []): string
+    {
+        $billed = (string) $bill->trx_amount;
+        $vsBill = BniCallbackVerifier::compareAmounts($paidAmount, $billed);
+        $positive = BniCallbackVerifier::compareAmounts($paidAmount, '0') === 1;
+
+        $ok = match (strtolower((string) $bill->billing_type)) {
+            'o' => $positive,
+            'm', 'n' => $vsBill !== null && $vsBill >= 0,
+            'x' => $positive && $vsBill !== null && $vsBill <= 0,
+            'i' => null,
+            default => $vsBill === 0,
+        };
+
+        if ($ok === null) { // installment
+            $cumulative = BniCallbackVerifier::compareAmounts(self::cumulative($paidAmount, $payload), $billed);
+
+            return match (true) {
+                $cumulative !== null && $cumulative >= 0 => 'paid',
+                $positive => 'partial',
+                default => 'mismatch',
+            };
+        }
+
+        return $ok ? 'paid' : 'mismatch';
+    }
+
+    private static function cumulative(string $paidAmount, array $payload): string
+    {
+        return (string) ($payload['cumulative_payment_amount'] ?? $paidAmount);
     }
 
     /** Provider date string -> 'Y-m-d H:i:s', falling back to now. */

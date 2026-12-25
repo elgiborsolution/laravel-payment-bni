@@ -229,6 +229,39 @@ class CallbackSecurityTest extends TestCase
         Event::assertDispatchedTimes(BniBillingPaid::class, 1);
     }
 
+    public function test_qris_signature_over_raw_escaped_body_is_accepted(): void
+    {
+        Event::fake();
+        $token = $this->qrisToken();
+        $body = $this->qrisBody();
+        $body['transactionStatusDesc'] = 'Café 12/2026';
+        $raw = json_encode($body); // default flags: escapes "/" as "\/" and "é" as "\u00e9"
+        $this->assertStringContainsString('\\/', $raw);
+        $ts = $this->ts();
+        $sig = base64_encode(hash_hmac('sha512', 'POST:' . self::NOTIFY_PATH . ":$token:" . hash('sha256', $raw) . ":$ts", self::QRIS_SECRET, true));
+
+        $this->call('POST', self::NOTIFY_PATH, [], [], [], [
+            'CONTENT_TYPE' => 'application/json',
+            'HTTP_ACCEPT' => 'application/json',
+            'HTTP_AUTHORIZATION' => 'Bearer ' . $token,
+            'HTTP_X_TIMESTAMP' => $ts,
+            'HTTP_X_SIGNATURE' => $sig,
+        ], $raw)->assertOk();
+
+        Event::assertDispatchedTimes(BniBillingPaid::class, 1);
+    }
+
+    public function test_qris_non_idr_currency_is_rejected(): void
+    {
+        Event::fake();
+        $token = $this->qrisToken();
+        $body = $this->qrisBody();
+        $body['amount']['currency'] = 'USD';
+
+        $this->notify($body, $token)->assertStatus(400);
+        Event::assertNotDispatched(BniBillingPaid::class);
+    }
+
     // ---------- VA ----------
 
     public function test_va_notification_without_valid_encryption_is_rejected(): void
@@ -275,6 +308,44 @@ class CallbackSecurityTest extends TestCase
         $this->assertNull(BniBilling::where('trx_id', 'VA-1')->first()->paid_at);
         Event::assertNotDispatched(BniBillingPaid::class);
         Event::assertDispatched(self::MISMATCH_EVENT);
+    }
+
+    public function test_va_ciphertext_is_never_logged_or_persisted(): void
+    {
+        config(['bni.logging.enabled' => true]);
+        $logged = [];
+        \Illuminate\Support\Facades\Log::listen(function ($e) use (&$logged) {
+            $logged[] = json_encode($e->context);
+        });
+        $cipher = BniEnc::encrypt($this->vaPayload(), self::VA_CLIENT, self::VA_SECRET);
+
+        $this->postJson('/bni/va/callback', ['client_id' => self::VA_CLIENT, 'data' => $cipher])->assertOk();
+
+        $this->assertNotEmpty($logged);
+        $needle = json_encode($cipher);
+        foreach ($logged as $context) {
+            $this->assertStringNotContainsString(trim($needle, '"'), $context);
+        }
+        foreach (['bni_payment_logs', 'bni_callback_logs'] as $table) {
+            $this->assertStringNotContainsString(trim($needle, '"'), json_encode(\DB::table($table)->get()));
+        }
+    }
+
+    public function test_va_installment_partial_then_complete(): void
+    {
+        Event::fake();
+        BniBilling::where('trx_id', 'VA-1')->update(['billing_type' => 'i']);
+        $send = fn (array $o) => $this->postJson('/bni/va/callback', ['client_id' => self::VA_CLIENT, 'data' => BniEnc::encrypt($this->vaPayload($o), self::VA_CLIENT, self::VA_SECRET)])->assertOk();
+
+        $send(['payment_amount' => '50000', 'cumulative_payment_amount' => '50000', 'payment_ntb' => 'NTB-A']);
+        $bill = BniBilling::where('trx_id', 'VA-1')->first();
+        $this->assertNull($bill->paid_at);
+        $this->assertSame('50000', $bill->payment_amount);
+
+        $send(['payment_amount' => '100000', 'cumulative_payment_amount' => '150000', 'payment_ntb' => 'NTB-B']);
+        $this->assertNotNull(BniBilling::where('trx_id', 'VA-1')->first()->paid_at);
+        Event::assertDispatchedTimes(BniBillingPaid::class, 1);
+        Event::assertNotDispatched(self::MISMATCH_EVENT);
     }
 
     // ---------- routes ----------

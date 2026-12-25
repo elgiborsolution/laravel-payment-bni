@@ -116,7 +116,8 @@ class BniCallbackController extends Controller
 
         $path = $request->getPathInfo();
         $pos = strpos($path, '/snap/');
-        $body = json_decode($request->getContent(), true);
+        $rawBody = $request->getContent();
+        $body = json_decode($rawBody, true);
         $body = is_array($body) ? $body : [];
 
         $valid = BniCallbackVerifier::snapSignatureIsValid(
@@ -125,7 +126,8 @@ class BniCallbackController extends Controller
             [$path, $pos !== false ? substr($path, $pos) : ''],
             $body,
             $timestamp,
-            $token
+            $token,
+            $rawBody
         );
         if (! $valid) {
             return $this->qrisReject($request, 401, '4015200', 'Unauthorized. [Invalid X-SIGNATURE]', 'signature_invalid', $tenantId, $startedAt);
@@ -138,7 +140,7 @@ class BniCallbackController extends Controller
             'transactionStatusDesc' => ['nullable', 'string'],
             'amount' => ['required', 'array'],
             'amount.value' => ['required', self::AMOUNT_RULE],
-            'amount.currency' => ['required', 'string', 'size:3'],
+            'amount.currency' => ['required', 'string', 'in:IDR'],
             'additionalInfo' => ['nullable', 'array'],
         ]);
         if ($validator->fails()) {

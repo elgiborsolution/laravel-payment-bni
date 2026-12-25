@@ -128,7 +128,7 @@ class BniQrisAuth
      *
      * @param  string      $httpMethod   e.g. POST
      * @param  string      $endpointUrl  relative path SNAP, contoh: /v1.0/debit/payment-qr/qr-mpm
-     * @param  array       $body         request payload
+     * @param  array|string $body        request payload, or the exact minified body string
      * @param  string      $timestamp    X-TIMESTAMP
      * @param  string|null $accessToken  accessToken (hanya dipakai kalau signature_type = 1)
      * @return string
@@ -136,7 +136,7 @@ class BniQrisAuth
     public  function buildRequestSignature(
         string $httpMethod,
         string $endpointUrl,
-        array $body,
+        array|string $body,
         string $timestamp,
         ?string $accessToken = null
     ): string {
@@ -147,7 +147,8 @@ class BniQrisAuth
         $signatureType = (int) ($snapConfig['signature_type'] ?? 1);
 
         // minify(RequestBody): cukup json_encode tanpa spasi
-        $bodyString = empty($body) ? '' : json_encode($body, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        // string = already-minified body bytes (e.g. raw inbound request)
+        $bodyString = is_string($body) ? $body : (empty($body) ? '' : json_encode($body, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
         $bodyHash   = strtolower(hash('sha256', $bodyString));
 // dd($bodyString);
         if ($signatureType === 1) {

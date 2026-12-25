@@ -27,24 +27,33 @@ final class BniCallbackVerifier
      * signature_type 1: HMAC-SHA512(client_secret) incl. access token (same signer as outbound, BniQrisAuth).
      * signature_type 2: SHA256withRSA, verified with the client's public key.
      *
+     * The body hash is tried over the raw request bytes first (what BNI actually signed),
+     * then over the decoded + re-minified body.
+     *
      * @param  string[]  $paths  candidate EndpointUrl values (full path and /snap/... suffix)
      */
-    public static function snapSignatureIsValid(array $clientConfig, string $signature, array $paths, array $body, string $timestamp, string $token): bool
+    public static function snapSignatureIsValid(array $clientConfig, string $signature, array $paths, array $body, string $timestamp, string $token, ?string $rawBody = null): bool
     {
         if ($signature === '') {
             return false;
         }
 
         $paths = array_filter($paths);
+        $bodies = array_values(array_unique(array_filter([
+            $rawBody === null ? null : trim($rawBody),
+            empty($body) ? '' : json_encode($body, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE),
+        ], 'is_string')));
 
         if ((int) ($clientConfig['signature_type'] ?? 1) === 1) {
             if (empty($clientConfig['client_secret'])) {
                 return false;
             }
             $auth = new BniQrisAuth($clientConfig);
-            foreach ($paths as $path) {
-                if (hash_equals($auth->buildRequestSignature('POST', $path, $body, $timestamp, $token), $signature)) {
-                    return true;
+            foreach ($bodies as $bodyString) {
+                foreach ($paths as $path) {
+                    if (hash_equals($auth->buildRequestSignature('POST', $path, $bodyString, $timestamp, $token), $signature)) {
+                        return true;
+                    }
                 }
             }
 
@@ -57,10 +66,12 @@ final class BniCallbackVerifier
             return false;
         }
 
-        $bodyHash = strtolower(hash('sha256', empty($body) ? '' : json_encode($body, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE)));
-        foreach ($paths as $path) {
-            if (openssl_verify("POST:{$path}:{$bodyHash}:{$timestamp}", $raw, $key, OPENSSL_ALGO_SHA256) === 1) {
-                return true;
+        foreach ($bodies as $bodyString) {
+            $bodyHash = strtolower(hash('sha256', $bodyString));
+            foreach ($paths as $path) {
+                if (openssl_verify("POST:{$path}:{$bodyHash}:{$timestamp}", $raw, $key, OPENSSL_ALGO_SHA256) === 1) {
+                    return true;
+                }
             }
         }
 
@@ -85,11 +96,17 @@ final class BniCallbackVerifier
     /** Decimal-safe amount equality (bcmath, 2 decimals). Malformed input never matches. */
     public static function amountsMatch(mixed $paid, mixed $billed): bool
     {
-        $paid = (string) $paid;
-        $billed = (string) $billed;
+        return self::compareAmounts($paid, $billed) === 0;
+    }
 
-        return preg_match(self::AMOUNT, $paid) === 1
-            && preg_match(self::AMOUNT, $billed) === 1
-            && bccomp($paid, $billed, 2) === 0;
+    /** bccomp at 2 decimals; null when either side is not a plain non-negative decimal. */
+    public static function compareAmounts(mixed $a, mixed $b): ?int
+    {
+        $a = (string) $a;
+        $b = (string) $b;
+
+        return preg_match(self::AMOUNT, $a) === 1 && preg_match(self::AMOUNT, $b) === 1
+            ? bccomp($a, $b, 2)
+            : null;
     }
 }

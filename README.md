@@ -448,7 +448,19 @@ Callback routes use `bni.routes.middleware` (default `['api']`).
 - Every callback is authenticated **before** any DB write or event; invalid requests get the provider's error format (`{"status":"999"}` for VA, SNAP `responseCode` for QRIS).
 - `X-TIMESTAMP` must be within `bni.callback_timestamp_tolerance` seconds (default 300).
 - Idempotency: each notification is recorded in `bni_callback_logs` with a unique `external_id` (`va:{trx_id}:{payment_ntb}`, `qris:{originalReferenceNo}:{latestTransactionStatus}`); redelivery returns success without side effects.
-- A bill is marked paid only if the status is success (QRIS `00`) and the paid amount equals `trx_amount` (bcmath). Otherwise `BniPaymentMismatch` fires and a warning is logged; the bill stays unpaid. Partial/installment VA payments therefore surface as mismatches.
+- A bill is marked paid only if the status is success (QRIS `00`) and the amount satisfies its `billing_type` (bcmath, against the stored `trx_amount`):
+
+  | `billing_type` | Rule |
+  | --- | --- |
+  | `c` (closed), `qris`, other | paid == `trx_amount` |
+  | `o` (open) | any amount > 0 |
+  | `m` / `n` (minimum / open minimum) | paid >= `trx_amount` |
+  | `x` (open maximum) | 0 < paid <= `trx_amount` |
+  | `i` (installment) | `cumulative_payment_amount` >= `trx_amount`; smaller payments are recorded in `payment_amount` but the bill stays unpaid |
+
+  When the rule fails, `BniPaymentMismatch` fires, a warning is logged and the bill stays unpaid. Later payments on an already-paid open/installment bill are still recorded (`bni_callback_logs`, `BniPaymentReceived`) but do not re-fire `BniBillingPaid`.
+- QRIS signatures are verified over the raw request body (falling back to the re-minified JSON); only `IDR` amounts are accepted.
+- BniEnc ciphertext (`data`) is masked in logs and never stored next to the decrypted payload (BniEnc has no integrity protection, so such pairs would expose the key).
 - `BniBillingPaid` fires exactly once per bill, after the DB transaction commits. Callbacks, `bni:reconcile` and `BniQrisClient::queryPayment()` all mark bills paid through `BniBillingSettler`, so the same status + amount rules apply everywhere.
 - SNAP access tokens issued to BNI are stored as SHA-256 hashes.
 - Controller logs (`BNI_LOGGING_ENABLED`) mask authorization/signature/token/secret fields and omit stack traces. Outbound calls use `bni.timeout` and are never retried.
@@ -471,6 +483,7 @@ Callback routes use `bni.routes.middleware` (default `['api']`).
    php artisan vendor:publish --tag=bni-migrations
    php artisan migrate
    ```
+   Multi-tenant apps with per-tenant databases (e.g. stancl/tenancy) must run the new migrations in **every tenant database** (`php artisan tenants:migrate`), since callbacks and tokens are written to the tenant connection.
 3. Configure VA notification secrets: set `BNI_VA_SECRET` (with `BNI_CLIENT_ID`) or `bni.va_callback`. **Without it every VA notification is rejected.**
 4. `bni.callback` no longer ships a sample client; define your SNAP clients explicitly.
 5. QRIS notifications with an invalid signature, stale `X-TIMESTAMP` or invalid body are now rejected (previously accepted with HTTP 200).

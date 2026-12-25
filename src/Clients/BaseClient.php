@@ -118,7 +118,8 @@ abstract class BaseClient
         }
 
         $log->update([
-            'response_payload' => $body,
+            // never persist BniEnc ciphertext next to the plaintext request (would leak the key)
+            'response_payload' => array_diff_key($body, ['data' => true]),
             'status' => $body['status'] ?? null
         ]);
 

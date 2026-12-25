@@ -83,6 +83,8 @@ trait LogsBniControllerActivity
             'password',
             'private_key',
             'public_key',
+            // BniEnc ciphertext: has no integrity, so ciphertext/plaintext pairs would leak the key
+            'data',
         ]));
 
         if (! is_array($data)) {

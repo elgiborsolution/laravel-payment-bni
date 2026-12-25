@@ -74,6 +74,8 @@ class OutboundClientTest extends TestCase
                 && BniEnc::decrypt($request['data'], self::VA_CLIENT, self::VA_SECRET)['trx_id'] === 'INV-1';
         });
         $this->assertSame('150000', BniBilling::where('trx_id', 'INV-1')->value('trx_amount'));
+        // ciphertext must not be stored next to the plaintext request
+        $this->assertArrayNotHasKey('data', \ESolution\BNIPayment\Models\BniPaymentLog::first()->response_payload);
     }
 
     public function test_va_create_is_not_retried_on_failure(): void
