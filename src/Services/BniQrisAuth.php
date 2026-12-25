@@ -13,7 +13,7 @@ class BniQrisAuth
 
     public function __construct(array $config = [])
     {
-        $this->config = $config ?: (config('bri.qris') ?? []);
+        $this->config = $config ?: array_merge(config('bni.snap', []), config('bni.qris', []));
     }
     /**
      * Ambil Access Token B2B + cache di Laravel.
@@ -87,7 +87,7 @@ class BniQrisAuth
         $version = trim($snapConfig['version'] ?? 'v1.0', '/');
         $path    = $snapConfig['path_access_token'] ?? '/access-token/b2b';
 
-        $baseUrl = ($snapConfig && $snapConfig['debug'])
+        $baseUrl = ! empty($snapConfig['debug'])
             ? ($snapConfig['base_url_staging'] ?? $snapConfig['base_url'] ?? '')
             : ($snapConfig['base_url'] ?? '');
 

@@ -234,13 +234,9 @@ abstract class BaseClient
         $response = Http::withHeaders($headers)
             ->timeout($snapConfig['timeout'] ?? config('bni.timeout'))
             ->withOptions(['verify' => $snapConfig['verify_ssl'] ?? config('bni.verify_ssl')])
-            ->send(
-                $method,
-                $url,
-                empty($payload)
-                    ? []
-                    : ['json' => $payload]
-            );
+            // send exactly the minified body that was signed
+            ->when(! empty($payload), fn ($r) => $r->withBody(json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), 'application/json'))
+            ->send($method, $url);
 
         $body = [];
         try {
@@ -364,13 +360,9 @@ abstract class BaseClient
         $response = Http::withHeaders($headers)
             ->timeout($snapConfig['timeout'] ?? (config('bni.timeout')??30))
             // ->withOptions(['verify' => $snapConfig['verify_ssl'] ?? config('bni.verify_ssl')])
-            ->send(
-                $method,
-                $url,
-                empty($payload)
-                    ? []
-                    : ['json' => $payload]
-            );
+            // send exactly the minified body that was signed
+            ->when(! empty($payload), fn ($r) => $r->withBody(json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), 'application/json'))
+            ->send($method, $url);
 
         $body = [];
         try {

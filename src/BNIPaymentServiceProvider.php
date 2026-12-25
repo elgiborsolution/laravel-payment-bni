@@ -20,6 +20,7 @@ class BNIPaymentServiceProvider extends ServiceProvider
             $this->publishes([
                 __DIR__ . '/../database/migrations/2025_11_02_000000_create_bni_tables.php' => database_path('migrations/2025_11_02_000000_create_bni_tables.php'),
                 __DIR__ . '/../database/migrations/2025_11_02_000200_create_bni_billings_table.php' => database_path('migrations/2025_11_02_000200_create_bni_billings_table.php'),
+                __DIR__ . '/../database/migrations/2025_12_21_000001_create_es_bni_access_tokens_table.php' => database_path('migrations/2025_12_21_000001_create_es_bni_access_tokens_table.php'),
                 __DIR__ . '/../database/migrations/2026_12_25_000000_create_bni_callback_logs_table.php' => database_path('migrations/2026_12_25_000000_create_bni_callback_logs_table.php'),
             ], 'bni-migrations');
         }

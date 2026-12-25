@@ -2,20 +2,18 @@
 
 namespace ESolution\BNIPayment\Http\Controllers;
 
-use ESolution\BNIPayment\Events\BniBillingPaid;
-use ESolution\BNIPayment\Events\BniPaymentMismatch;
 use ESolution\BNIPayment\Events\BniPaymentReceived;
 use ESolution\BNIPayment\Http\Controllers\Concerns\LogsBniControllerActivity;
 use ESolution\BNIPayment\Models\BniBilling;
 use ESolution\BNIPayment\Models\BniCallbackLog;
 use ESolution\BNIPayment\Models\BniPaymentLog;
+use ESolution\BNIPayment\Services\BniBillingSettler;
 use ESolution\BNIPayment\Services\BniCallbackVerifier;
 use ESolution\BNIPayment\Services\BniEnc;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Controller;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
 
 class BniCallbackController extends Controller
@@ -75,7 +73,7 @@ class BniCallbackController extends Controller
             paidAttributes: [
                 'payment_amount' => (string) $decoded['payment_amount'],
                 'payment_ntb' => (string) $decoded['payment_ntb'],
-                'paid_at' => $this->parseDate($paidAt),
+                'paid_at' => BniBillingSettler::date($paidAt),
             ],
         );
 
@@ -161,7 +159,7 @@ class BniCallbackController extends Controller
             statusAttributes: ['qris_status' => $status],
             paidAttributes: [
                 'payment_amount' => (string) $body['amount']['value'],
-                'paid_at' => $this->parseDate($body['additionalInfo']['paidTime'] ?? null),
+                'paid_at' => BniBillingSettler::date($body['additionalInfo']['paidTime'] ?? null),
             ],
             tenantId: $tenantId,
         );
@@ -176,8 +174,8 @@ class BniCallbackController extends Controller
 
     /**
      * Apply a verified notification exactly once.
-     * The unique external_id insert is the idempotency gate; the billing row is locked so
-     * concurrent deliveries cannot both mark it paid. Events fire only after commit.
+     * The unique external_id insert is the idempotency gate; BniBillingSettler does the
+     * locked mark-paid and after-commit events.
      *
      * @return string duplicate|unmatched|already_paid|pending|mismatch|paid
      */
@@ -213,31 +211,7 @@ class BniCallbackController extends Controller
                     DB::afterCommit(fn () => event(new BniPaymentReceived($payload, $paymentLog->id)));
                 }
 
-                $bill = $billing()->lockForUpdate()->first();
-
-                $outcome = match (true) {
-                    ! $bill => 'unmatched',
-                    $bill->paid_at !== null => 'already_paid',
-                    ! $success => 'pending',
-                    ! BniCallbackVerifier::amountsMatch($paidAmount, $bill->trx_amount) => 'mismatch',
-                    default => 'paid',
-                };
-
-                if (in_array($outcome, ['pending', 'mismatch', 'paid'], true)) {
-                    $bill->update($outcome === 'paid' ? $statusAttributes + $paidAttributes : $statusAttributes);
-                }
-
-                if ($outcome === 'paid') {
-                    DB::afterCommit(fn () => event(new BniBillingPaid($bill, $tenantId)));
-                } elseif ($outcome === 'mismatch') {
-                    Log::warning('[BNI Payment] amount mismatch, bill not marked paid', [
-                        'channel' => $channel,
-                        'trx_id' => $bill->trx_id,
-                        'billed' => $bill->trx_amount,
-                        'paid' => $paidAmount,
-                    ]);
-                    DB::afterCommit(fn () => event(new BniPaymentMismatch($bill, $paidAmount, $payload, $tenantId)));
-                }
+                $outcome = BniBillingSettler::apply($billing(), $channel, $paidAmount, $success, $statusAttributes, $paidAttributes, $payload, $tenantId);
 
                 $callbackLog->update(['outcome' => $outcome]);
 
@@ -246,13 +220,6 @@ class BniCallbackController extends Controller
         } catch (UniqueConstraintViolationException) {
             return 'duplicate';
         }
-    }
-
-    private function parseDate(?string $value): string
-    {
-        $time = $value ? strtotime($value) : false;
-
-        return date('Y-m-d H:i:s', $time ?: time());
     }
 
     private function vaReject(Request $request, int $http, string $message, string $reason, float $startedAt)

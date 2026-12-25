@@ -2,6 +2,7 @@
 
 namespace ESolution\BNIPayment\Clients;
 
+use ESolution\BNIPayment\Services\BniBillingSettler;
 use ESolution\BNIPayment\Services\BniQrisAuth;
 
 use ESolution\BNIPayment\Models\BniBilling;
@@ -18,7 +19,7 @@ class BniQrisClient extends BaseClient
     protected array $config;
     public function __construct(array $config = [])
     {
-        $this->config = $config ?: (config('bri.qris') ?? []);
+        $this->config = $config ?: array_merge(config('bni.snap', []), config('bni.qris', []));
 
     }
 
@@ -137,11 +138,19 @@ class BniQrisClient extends BaseClient
         $data = $res ?? [];
         $trxId = $data['originalPartnerReferenceNo'] ?? null;
         if ($trxId) {
-            BniBilling::where('trx_id', $trxId)->where('qris_reference_no', ($data['originalReferenceNo']??null))->update([
-                'paid_at' => isset($data['paidTime']) ? date('Y-m-d H:i:s', strtotime($data['paidTime'])) : null,
-                'qris_status' => $data['latestTransactionStatus'] ?? null,
-                'last_inquiry_at' => now(),
-            ]);
+            $status = $data['latestTransactionStatus'] ?? null;
+            BniBillingSettler::apply(
+                BniBilling::where('trx_id', $trxId)->where('qris_reference_no', $data['originalReferenceNo'] ?? null),
+                'qris',
+                (string) ($data['amount']['value'] ?? ''),
+                $status === '00',
+                ['qris_status' => $status, 'last_inquiry_at' => now()],
+                [
+                    'payment_amount' => (string) ($data['amount']['value'] ?? ''),
+                    'paid_at' => BniBillingSettler::date($data['paidTime'] ?? $data['additionalInfo']['paidTime'] ?? null),
+                ],
+                $data,
+            );
         }
         return $data;
     }

@@ -9,6 +9,7 @@ All notable changes to this project are documented here. Format: [Keep a Changel
 - VA callback / payment notification: payload must decrypt with the configured client secret (`bni.va_callback`); unauthenticated requests are rejected.
 - Idempotent callbacks via `bni_callback_logs.external_id` (unique); redelivery is a no-op.
 - Bills are marked paid only when the status is success and the amount equals `trx_amount` (bcmath); `BniBillingPaid` fires once, after commit.
+- `bni:reconcile` and `BniQrisClient::queryPayment()` now mark bills paid through the same path as callbacks (`BniBillingSettler`: row lock, success status + exact amount, event once after commit); inquiry responses no longer overwrite the stored `trx_amount`.
 - Access-token endpoint checks `X-TIMESTAMP` freshness; issued tokens stored hashed.
 - Removed the hard-coded sample SNAP client/secret from `config/bni.php`.
 - Mock routes disabled unless `BNI_MOCK_ROUTES=true`.
@@ -24,3 +25,7 @@ All notable changes to this project are documented here. Format: [Keep a Changel
 
 ### Fixed
 - `BaseClient::snapRequest()` referenced `BniSnapAuth` without importing it.
+- Reconciler read `data` from the already-decrypted inquiry response, so it never detected payments.
+- `BniQrisAuth` / `BniQrisClient` default config read `bri.qris` (typo) and crashed on a missing `debug` key; default is now `bni.snap` + `bni.qris`.
+- SNAP requests now send exactly the minified JSON body that was signed (bodies containing `/` previously failed signature checks).
+- Access-token migration is now publishable with `--tag=bni-migrations`.

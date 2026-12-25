@@ -447,7 +447,7 @@ Callback routes use `bni.routes.middleware` (default `['api']`).
 - `X-TIMESTAMP` must be within `bni.callback_timestamp_tolerance` seconds (default 300).
 - Idempotency: each notification is recorded in `bni_callback_logs` with a unique `external_id` (`va:{trx_id}:{payment_ntb}`, `qris:{originalReferenceNo}:{latestTransactionStatus}`); redelivery returns success without side effects.
 - A bill is marked paid only if the status is success (QRIS `00`) and the paid amount equals `trx_amount` (bcmath). Otherwise `BniPaymentMismatch` fires and a warning is logged; the bill stays unpaid. Partial/installment VA payments therefore surface as mismatches.
-- `BniBillingPaid` fires exactly once per bill, after the DB transaction commits.
+- `BniBillingPaid` fires exactly once per bill, after the DB transaction commits. Callbacks, `bni:reconcile` and `BniQrisClient::queryPayment()` all mark bills paid through `BniBillingSettler`, so the same status + amount rules apply everywhere.
 - SNAP access tokens issued to BNI are stored as SHA-256 hashes.
 - Controller logs (`BNI_LOGGING_ENABLED`) mask authorization/signature/token/secret fields and omit stack traces. Outbound calls use `bni.timeout` and are never retried.
 
@@ -464,7 +464,7 @@ Callback routes use `bni.routes.middleware` (default `['api']`).
 ## ⬆️ Upgrading to 2.0
 
 1. Requires PHP 8.2+, Laravel 12 or 13, `ext-bcmath`.
-2. Publish and run the new migration (`bni_callback_logs`):
+2. Publish and run the new migration (`bni_callback_logs`; the `bni_access_tokens` migration is now published too, so skip/delete it if you already have that table):
    ```bash
    php artisan vendor:publish --tag=bni-migrations
    php artisan migrate
