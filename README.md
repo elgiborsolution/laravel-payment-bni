@@ -13,7 +13,7 @@ Laravel package to integrate **BNI Virtual Account / eCollection** and **BNI QRI
 - ✅ Error handling granular (kode BNI)
 - ✅ DB Config (override config file)
 - ✅ Mirror billing + reconcile (scheduler)
-- ✅ Events: `BniPaymentReceived`, `BniBillingPaid`, `BniBillingExpired`
+- ✅ Events: `BniPaymentReceived`, `BniBillingPaid`, `BniBillingExpired`, `BniPaymentMismatch`
 - ✅ Unit tests (Orchestra), Postman collection
 
 ---
@@ -250,12 +250,12 @@ Setelah publish config, route default:
 POST /bni/va/payment-notification
 ```
 
-Route ini:
+Route ini (juga `POST /bni/va/callback`, perilaku sama):
 
-- Memverifikasi dan mendekripsi payload
-- Menyimpan log ke `bni_payment_logs`
-- Mengupdate status `BniBilling`
-- Mem-broadcast event `BniPaymentReceived`
+- Mendekripsi payload `{"client_id","data"}` dengan secret dari `bni.va_callback` (gagal / client tidak dikenal / timestamp BNI kedaluwarsa → `401 {"status":"999"}`, tanpa tulis DB / event)
+- Idempoten per `trx_id` + `payment_ntb` (notifikasi ulang → `{"status":"000"}` tanpa efek)
+- Menandai `BniBilling` lunas hanya jika `payment_amount` == `trx_amount`
+- Mem-broadcast `BniPaymentReceived` (payload = data hasil dekripsi) dan `BniBillingPaid`, masing-masing sekali, setelah commit
 
 ### 2. Contoh Listener
 
@@ -427,10 +427,62 @@ Paket ini menangani detail tersebut secara otomatis lewat `BniSnapAuth::buildReq
 
 ---
 
+## 🔒 Security
+
+### Routes
+
+| Method | Path | Auth |
+| ------ | ---- | ---- |
+| POST | `/bni/va/callback`, `/bni/va/payment-notification` | Public; BniEnc decryption with the client's secret (BNI eCollection spec) |
+| POST | `/api/bni/{tenantId}/snap/v1.0/access-token/b2b` | Public; `X-SIGNATURE` SHA256withRSA verified with BNI public key + `X-TIMESTAMP` window |
+| POST | `/api/bni/{tenantId}/snap/v1.0/qr/qr-mpm-notify`, `/bni/qris/callback` | Public; Bearer token from the endpoint above + `X-SIGNATURE` (HMAC-SHA512 for `signature_type` 1, RSA for 2) + `X-TIMESTAMP` window |
+| POST/PUT | `/bni/va/mock-*` | Only registered when `BNI_MOCK_ROUTES=true` (local dev only) |
+
+The package exposes no admin/app-facing HTTP routes (create VA / QRIS is done in PHP via the clients), so it defines no permissions.
+Callback routes use `bni.routes.middleware` (default `['api']`).
+
+### Guarantees
+
+- Every callback is authenticated **before** any DB write or event; invalid requests get the provider's error format (`{"status":"999"}` for VA, SNAP `responseCode` for QRIS).
+- `X-TIMESTAMP` must be within `bni.callback_timestamp_tolerance` seconds (default 300).
+- Idempotency: each notification is recorded in `bni_callback_logs` with a unique `external_id` (`va:{trx_id}:{payment_ntb}`, `qris:{originalReferenceNo}:{latestTransactionStatus}`); redelivery returns success without side effects.
+- A bill is marked paid only if the status is success (QRIS `00`) and the paid amount equals `trx_amount` (bcmath). Otherwise `BniPaymentMismatch` fires and a warning is logged; the bill stays unpaid. Partial/installment VA payments therefore surface as mismatches.
+- `BniBillingPaid` fires exactly once per bill, after the DB transaction commits.
+- SNAP access tokens issued to BNI are stored as SHA-256 hashes.
+- Controller logs (`BNI_LOGGING_ENABLED`) mask authorization/signature/token/secret fields and omit stack traces. Outbound calls use `bni.timeout` and are never retried.
+
+### Configuration
+
+```php
+'callback_timestamp_tolerance' => 300,
+'va_callback' => ['<va client_id>' => '<va secret_key>'],   // default: BNI_CLIENT_ID => BNI_VA_SECRET
+'callback' => [                                              // SNAP / QRIS inbound clients
+    '<X-CLIENT-KEY>' => ['client_secret' => '...', 'public_key_path' => 'storage/keys/bni.pem', 'signature_type' => 1],
+],
+```
+
+## ⬆️ Upgrading to 2.0
+
+1. Requires PHP 8.2+, Laravel 12 or 13, `ext-bcmath`.
+2. Publish and run the new migration (`bni_callback_logs`):
+   ```bash
+   php artisan vendor:publish --tag=bni-migrations
+   php artisan migrate
+   ```
+3. Configure VA notification secrets: set `BNI_VA_SECRET` (with `BNI_CLIENT_ID`) or `bni.va_callback`. **Without it every VA notification is rejected.**
+4. `bni.callback` no longer ships a sample client; define your SNAP clients explicitly.
+5. QRIS notifications with an invalid signature, stale `X-TIMESTAMP` or invalid body are now rejected (previously accepted with HTTP 200).
+6. `BniPaymentReceived::$payload` is now the **decrypted** VA data (previously the raw `{client_id, data}` request).
+7. Access tokens are now stored hashed: tokens issued before the upgrade stop working (BNI re-requests one on 401; they expire within `oauth_timeout_minutes` anyway).
+8. Mock routes are off by default; set `BNI_MOCK_ROUTES=true` for local development.
+9. Listen to `BniPaymentMismatch` if you need to act on wrong-amount payments.
+
+---
+
 ## 🧪 Testing
 
 ```bash
-php artisan test
+composer test
 ```
 
 Atau dari Tinker:

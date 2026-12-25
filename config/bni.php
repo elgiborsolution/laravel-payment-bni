@@ -12,8 +12,20 @@ return [
 
     'routes' => [
         'prefix' => env('BNI_ROUTE_PREFIX', ''),
+        // Middleware for the provider callback routes (they stay public; signatures are verified in the controller).
         'middleware' => ['api'],
+        // Canned mock endpoints for local development. Never enable in production.
+        'mock' => (bool) env('BNI_MOCK_ROUTES', false),
     ],
+
+    // Max allowed clock skew (seconds) for X-TIMESTAMP on inbound SNAP requests (token + QRIS notify).
+    'callback_timestamp_tolerance' => (int) env('BNI_CALLBACK_TIMESTAMP_TOLERANCE', 300),
+
+    // VA (eCollection) payment notifications: client_id => secret_key used to decrypt the BniEnc payload.
+    // Notifications from unknown client_ids are rejected.
+    'va_callback' => array_filter([
+        (string) env('BNI_CLIENT_ID', '') => env('BNI_VA_SECRET', ''),
+    ]),
 
     // Konfigurasi SNAP (dipakai channel qris)
     'snap' => [
@@ -54,18 +66,12 @@ return [
         'enabled' => env('BNI_LOGGING_ENABLED', false),
     ],
 
-    'callback' => [
-            // format
-            // clinet_id => [
-            //     client_secret :string
-            //     public_key_path :string
-            //     signature_type :integer default 1
-            // ]
-            '12345' => [
-                            'client_secret' => 'TLPy1SZnBC',
-                            'public_key_path' => 'storage/keys/bni/aneka-jaya-console-public-key-callback.pem',
-                            'signature_type' => 1
-                       ]
-    ]
+    // SNAP (QRIS) inbound clients, keyed by X-CLIENT-KEY:
+    // 'client-id' => [
+    //     'client_secret' => '...',                      // HMAC key for signature_type 1
+    //     'public_key_path' => 'storage/keys/bni.pem',   // BNI public key (token request + signature_type 2)
+    //     'signature_type' => 1,
+    // ],
+    'callback' => [],
 
 ];

@@ -35,7 +35,7 @@ trait LogsBniControllerActivity
             'code' => $e->getCode(),
             'file' => $e->getFile(),
             'line' => $e->getLine(),
-            'trace' => $e->getTraceAsString(),
+            // no trace: frames can carry argument values (secrets)
         ];
 
         if ($startedAt !== null) {
@@ -77,6 +77,8 @@ trait LogsBniControllerActivity
             'accesstoken',
             'token',
             'client_secret',
+            'x-client-secret',
+            'secret_key',
             'secret',
             'password',
             'private_key',

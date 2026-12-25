@@ -9,6 +9,7 @@ use ESolution\BNIPayment\Exceptions\BniApiException;
 use ESolution\BNIPayment\Enums\BniCode;
 use ESolution\BNIPayment\Services\BniEnc;
 use ESolution\BNIPayment\Services\BniQrisAuth;
+use ESolution\BNIPayment\Services\BniSnapAuth;
 
 abstract class BaseClient
 {
