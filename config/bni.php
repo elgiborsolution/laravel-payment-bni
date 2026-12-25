@@ -6,6 +6,9 @@ return [
     'port' => (int) env('BNI_PORT', 443),
     'origin' => env('BNI_ORIGIN', 'your-origin'),
     'client_id' => env('BNI_CLIENT_ID', '320'),
+    // VA (eCollection) credentials used by `bni:reconcile` (inquiry) — same secret BNI uses for notifications.
+    'secret' => env('BNI_VA_SECRET', ''),
+    'prefix' => env('BNI_VA_PREFIX', ''),
     'timeout' => (int) env('BNI_TIMEOUT', 15),
     'verify_ssl' => (bool) env('BNI_VERIFY_SSL', true),
     'oauth_timeout_minutes' => (int) env('BNI_OAUTH_TIMEOUT', 15),

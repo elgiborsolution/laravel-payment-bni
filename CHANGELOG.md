@@ -28,4 +28,5 @@ All notable changes to this project are documented here. Format: [Keep a Changel
 - Reconciler read `data` from the already-decrypted inquiry response, so it never detected payments.
 - `BniQrisAuth` / `BniQrisClient` default config read `bri.qris` (typo) and crashed on a missing `debug` key; default is now `bni.snap` + `bni.qris`.
 - SNAP requests now send exactly the minified JSON body that was signed (bodies containing `/` previously failed signature checks).
+- `bni:reconcile` read undefined `bni.secret` / `bni.prefix`; added them (`BNI_VA_SECRET`, `BNI_VA_PREFIX`).
 - Access-token migration is now publishable with `--tag=bni-migrations`.

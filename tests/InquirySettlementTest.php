@@ -67,6 +67,21 @@ class InquirySettlementTest extends TestCase
         Event::assertDispatchedTimes(BniBillingPaid::class, 1);
     }
 
+    public function test_reconcile_command_uses_configured_va_credentials(): void
+    {
+        Event::fake();
+        config(['bni.client_id' => self::VA_CLIENT, 'bni.secret' => self::VA_SECRET, 'bni.prefix' => '988']);
+        BniBilling::create(['trx_id' => 'VA-1', 'trx_amount' => '150000', 'billing_type' => 'c']);
+        $this->fakeVaInquiry('150000');
+
+        $this->artisan('bni:reconcile')->expectsOutputToContain('Paid: 1')->assertSuccessful();
+
+        Http::assertSent(fn (Request $r) => $r['client_id'] === self::VA_CLIENT && $r['prefix'] === '988'
+            && BniEnc::decrypt($r['data'], self::VA_CLIENT, self::VA_SECRET)['trx_id'] === 'VA-1');
+        $this->assertNotNull(BniBilling::first()->paid_at);
+        Event::assertDispatchedTimes(BniBillingPaid::class, 1);
+    }
+
     private function queryPayment(string $status, string $amount): void
     {
         $key = openssl_pkey_new(['private_key_bits' => 2048, 'private_key_type' => OPENSSL_KEYTYPE_RSA]);

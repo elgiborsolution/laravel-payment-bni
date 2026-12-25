@@ -314,6 +314,8 @@ protected function schedule(Schedule $schedule)
 }
 ```
 
+`bni:reconcile` memakai kredensial VA dari config: `bni.client_id` (`BNI_CLIENT_ID`), `bni.secret` (`BNI_VA_SECRET`), `bni.prefix` (`BNI_VA_PREFIX`). Tagihan hanya ditandai lunas bila nominal pembayaran sama dengan `trx_amount`.
+
 Jalankan manual:
 
 ```bash
