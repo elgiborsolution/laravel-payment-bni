@@ -128,4 +128,21 @@ class OutboundClientTest extends TestCase
                 && hash_equals(base64_encode(hash_hmac('sha512', $toSign, self::QRIS_SECRET, true)), $request->header('X-SIGNATURE')[0]);
         });
     }
+
+    public function test_qris_log_amount_is_kept_as_exact_string(): void
+    {
+        $logged = [];
+        \ESolution\BNIPayment\Models\BniPaymentLog::creating(function ($log) use (&$logged) {
+            $logged[] = $log->getAttributes()['amount'];
+        });
+        Http::fake(fn (Request $request) => str_contains($request->url(), '/access-token/b2b')
+            ? Http::response(['accessToken' => 'TOKEN-1', 'expiresIn' => 900])
+            : Http::response(['responseCode' => '2004700', 'partnerReferenceNo' => 'INV-Q2']));
+
+        foreach (['1234567890123.45', '1e3', 'abc'] as $i => $value) {
+            $this->qrisClient()->generateQr(['partnerReferenceNo' => 'INV-Q2-'.$i, 'amount' => ['value' => $value, 'currency' => 'IDR']]);
+        }
+
+        $this->assertSame(['1234567890123.45', '0', '0'], $logged);
+    }
 }
