@@ -27,6 +27,7 @@ All notable changes to this project are documented here. Format: [Keep a Changel
 - Requires Laravel 12/13 (Laravel 11 dropped: security advisories), PHP ^8.2, ext-bcmath.
 
 ### Fixed
+- A bill with no `billing_type` and `trx_amount` 0 is settled as open payment, matching BNI eCollection spec 3.6.
 - `BaseClient::snapRequest()` referenced `BniSnapAuth` without importing it.
 - Reconciler read `data` from the already-decrypted inquiry response, so it never detected payments.
 - `BniQrisAuth` / `BniQrisClient` default config read `bri.qris` (typo) and crashed on a missing `debug` key; default is now `bni.snap` + `bni.qris`.

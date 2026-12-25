@@ -37,6 +37,8 @@ class AmountMatchTest extends Base
             'installment partial' => ['i', '100000', '40000', 'partial'],
             'installment full' => ['i', '100000', '100000', 'paid'],
             'malformed' => ['m', '100000', '1e9', 'mismatch'],
+            'untyped zero amount is open' => ['', '0', '5000', 'paid'],
+            'untyped amount is closed' => ['', '100000', '99999', 'mismatch'],
         ];
     }
 

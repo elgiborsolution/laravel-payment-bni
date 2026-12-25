@@ -452,14 +452,27 @@ Callback routes use `bni.routes.middleware` (default `['api']`).
 
   | `billing_type` | Rule |
   | --- | --- |
-  | `c` (closed), `qris`, other | paid == `trx_amount` |
+  | `c` (closed), `qris`, other, empty with `trx_amount` > 0 | paid == `trx_amount` |
+  | empty with `trx_amount` = 0 | treated as `o` (BNI opens such bills) |
   | `o` (open) | any amount > 0 |
   | `m` / `n` (minimum / open minimum) | paid >= `trx_amount` |
   | `x` (open maximum) | 0 < paid <= `trx_amount` |
   | `i` (installment) | `cumulative_payment_amount` >= `trx_amount`; smaller payments are recorded in `payment_amount` but the bill stays unpaid |
 
+  Source: BNI eCollection Technical Specification v3.0.3, section 3.6 `billing_type` and Appendix A
+  ("Fixed payment: ... exactly the same amount", "Minimum payment: ... greater than or equal",
+  "Open maximum payment: ... less than or equal to the requested amount multiple times",
+  "Installment/partial payment: ... multiple times as long as paid amount is less than the requested amount").
+  BNI publishes this PDF to registered billers only (no public BNI URL); a public copy:
+  https://crp.uid.ac.id/client/ujian/JadwalUjianID_4203/BNI_eCollection-API_V3.0.3.pdf
+
   When the rule fails, `BniPaymentMismatch` fires, a warning is logged and the bill stays unpaid. Later payments on an already-paid open/installment bill are still recorded (`bni_callback_logs`, `BniPaymentReceived`) but do not re-fire `BniBillingPaid`.
 - QRIS signatures are verified over the raw request body (falling back to the re-minified JSON); only `IDR` amounts are accepted.
+  The string-to-sign follows the Bank Indonesia SNAP standard (ASPI): symmetric
+  `HMAC_SHA512(clientSecret, METHOD:EndpointUrl:AccessToken:Lowercase(HexEncode(SHA-256(minify(body)))):TimeStamp)`,
+  asymmetric `SHA256withRSA` over `METHOD:EndpointUrl:Lowercase(HexEncode(SHA-256(minify(body)))):TimeStamp`
+  (https://apidevportal.aspi-indonesia.or.id/api-services/keamanan). BNI's own QRIS portal is login-gated, so the
+  BNI-specific page could not be checked; the verifier fails closed on anything else.
 - BniEnc ciphertext (`data`) is masked in logs and never stored next to the decrypted payload (BniEnc has no integrity protection, so such pairs would expose the key).
 - `BniBillingPaid` fires exactly once per bill, after the DB transaction commits. Callbacks, `bni:reconcile` and `BniQrisClient::queryPayment()` all mark bills paid through `BniBillingSettler`, so the same status + amount rules apply everywhere.
 - SNAP access tokens issued to BNI are stored as SHA-256 hashes.

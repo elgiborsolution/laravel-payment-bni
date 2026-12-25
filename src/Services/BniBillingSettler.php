@@ -71,8 +71,10 @@ final class BniBillingSettler
     }
 
     /**
-     * BNI eCollection billing_type rules (trx_amount = billed amount):
+     * BNI eCollection billing_type rules (trx_amount = billed amount), per BNI eCollection
+     * Technical Specification v3.0.3, section 3.6 + Appendix A-D:
      *  c (closed) / qris / unknown: paid == trx_amount
+     *  empty billing_type: BNI opens it when trx_amount is 0, else closes it
      *  o (open): any positive amount
      *  m, n (minimum, open minimum): paid >= trx_amount
      *  x (open maximum): 0 < paid <= trx_amount
@@ -86,7 +88,12 @@ final class BniBillingSettler
         $vsBill = BniCallbackVerifier::compareAmounts($paidAmount, $billed);
         $positive = BniCallbackVerifier::compareAmounts($paidAmount, '0') === 1;
 
-        $ok = match (strtolower((string) $bill->billing_type)) {
+        $type = strtolower((string) $bill->billing_type);
+        if ($type === '' && BniCallbackVerifier::compareAmounts($billed, '0') === 0) {
+            $type = 'o';
+        }
+
+        $ok = match ($type) {
             'o' => $positive,
             'm', 'n' => $vsBill !== null && $vsBill >= 0,
             'x' => $positive && $vsBill !== null && $vsBill <= 0,
