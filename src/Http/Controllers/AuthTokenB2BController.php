@@ -68,6 +68,19 @@ class AuthTokenB2BController extends Controller
                 return $response;
             }
 
+            if (! \ESolution\BNIPayment\Services\BniCallbackVerifier::timestampIsFresh($timestamp)) {
+                $this->bniLogResponse($request, 'auth-token.validation.failed', [
+                    'tenant_id' => $tenantId,
+                    'client_id' => $clientId,
+                    'reason' => 'stale_timestamp',
+                ], $startedAt);
+
+                return response()->json([
+                    'responseCode' => '4017300',
+                    'responseMessage' => 'Unauthorized. [Invalid X-TIMESTAMP]',
+                ], 401);
+            }
+
             // Ambil client
             $callbackConfigAll = config('bni.callback');
 
@@ -94,48 +107,15 @@ class AuthTokenB2BController extends Controller
             $stringToSign = $clientId . '|' . $timestamp;
 
             // Decode signature Base64
-            $decodedSignature = base64_decode($signature);
+            $decodedSignature = base64_decode($signature, true);
 
             $config = $callbackConfigAll[$clientId];
 
-            // ============================
-            // FUNCTION to load public key
-            // ============================
-            $loadPublicKey = function ($publicKeyString, $publicKeyPath) {
-                // 1. Cek string public key langsung
-                if (! empty($publicKeyString)) {
-                    $key = openssl_pkey_get_public($publicKeyString);
-                    if ($key !== false) {
-                        return $key;
-                    }
-                }
-
-                // 2. Fallback: cek file path
-                if (! empty($publicKeyPath)) {
-                    $fullPath = base_path($publicKeyPath);
-
-                    if (file_exists($fullPath) && is_readable($fullPath)) {
-                        $content = file_get_contents($fullPath);
-                        $key = openssl_pkey_get_public($content);
-
-                        if ($key !== false) {
-                            return $key;
-                        }
-                    }
-                }
-
-                return null;
-            };
-
-            // Load public key
-            $publicKeyQris = $loadPublicKey(
-                null,
-                $config['public_key_path'] ?? null
-            );
+            $publicKeyQris = \ESolution\BNIPayment\Services\BniCallbackVerifier::publicKey($config['public_key_path'] ?? null);
 
             // Verifikasi
             $verifyQris = 0;
-            if ($publicKeyQris) {
+            if ($publicKeyQris && $decodedSignature !== false) {
                 $verifyQris = openssl_verify(
                     $stringToSign,
                     $decodedSignature,
@@ -175,7 +155,7 @@ class AuthTokenB2BController extends Controller
 
             DB::table('bni_access_tokens')->insert([
                 'client_id'  => $clientId,
-                'token'      => $token,
+                'token'      => hash('sha256', $token), // stored hashed; looked up by hash
                 'expires_at' => $expiresAt,
             ]);
 

@@ -13,7 +13,7 @@ Laravel package to integrate **BNI Virtual Account / eCollection** and **BNI QRI
 - ✅ Error handling granular (kode BNI)
 - ✅ DB Config (override config file)
 - ✅ Mirror billing + reconcile (scheduler)
-- ✅ Events: `BniPaymentReceived`, `BniBillingPaid`, `BniBillingExpired`
+- ✅ Events: `BniPaymentReceived`, `BniBillingPaid`, `BniBillingExpired`, `BniPaymentMismatch`
 - ✅ Unit tests (Orchestra), Postman collection
 
 ---
@@ -250,12 +250,12 @@ Setelah publish config, route default:
 POST /bni/va/payment-notification
 ```
 
-Route ini:
+Route ini (juga `POST /bni/va/callback`, perilaku sama):
 
-- Memverifikasi dan mendekripsi payload
-- Menyimpan log ke `bni_payment_logs`
-- Mengupdate status `BniBilling`
-- Mem-broadcast event `BniPaymentReceived`
+- Mendekripsi payload `{"client_id","data"}` dengan secret dari `bni.va_callback` (gagal / client tidak dikenal / timestamp BNI kedaluwarsa → `401 {"status":"999"}`, tanpa tulis DB / event)
+- Idempoten per `trx_id` + `payment_ntb` (notifikasi ulang → `{"status":"000"}` tanpa efek)
+- Menandai `BniBilling` lunas hanya jika `payment_amount` == `trx_amount`
+- Mem-broadcast `BniPaymentReceived` (payload = data hasil dekripsi) dan `BniBillingPaid`, masing-masing sekali, setelah commit
 
 ### 2. Contoh Listener
 
@@ -313,6 +313,8 @@ protected function schedule(Schedule $schedule)
     }
 }
 ```
+
+`bni:reconcile` memakai kredensial VA dari config: `bni.client_id` (`BNI_CLIENT_ID`), `bni.secret` (`BNI_VA_SECRET`), `bni.prefix` (`BNI_VA_PREFIX`). Tagihan hanya ditandai lunas bila nominal pembayaran sama dengan `trx_amount`.
 
 Jalankan manual:
 
@@ -427,10 +429,88 @@ Paket ini menangani detail tersebut secara otomatis lewat `BniSnapAuth::buildReq
 
 ---
 
+## 🔒 Security
+
+### Routes
+
+| Method | Path | Auth |
+| ------ | ---- | ---- |
+| POST | `/bni/va/callback`, `/bni/va/payment-notification` | Public; BniEnc decryption with the client's secret (BNI eCollection spec) |
+| POST | `/api/bni/{tenantId}/snap/v1.0/access-token/b2b` | Public; `X-SIGNATURE` SHA256withRSA verified with BNI public key + `X-TIMESTAMP` window |
+| POST | `/api/bni/{tenantId}/snap/v1.0/qr/qr-mpm-notify`, `/bni/qris/callback` | Public; Bearer token from the endpoint above + `X-SIGNATURE` (HMAC-SHA512 for `signature_type` 1, RSA for 2) + `X-TIMESTAMP` window |
+| POST/PUT | `/bni/va/mock-*` | Only registered when `BNI_MOCK_ROUTES=true` (local dev only) |
+
+The package exposes no admin/app-facing HTTP routes (create VA / QRIS is done in PHP via the clients), so it defines no permissions.
+Callback routes use `bni.routes.middleware` (default `['api']`).
+
+### Guarantees
+
+- Every callback is authenticated **before** any DB write or event; invalid requests get the provider's error format (`{"status":"999"}` for VA, SNAP `responseCode` for QRIS).
+- `X-TIMESTAMP` must be within `bni.callback_timestamp_tolerance` seconds (default 300).
+- Idempotency: each notification is recorded in `bni_callback_logs` with a unique `external_id` (`va:{trx_id}:{payment_ntb}`, `qris:{originalReferenceNo}:{latestTransactionStatus}`); redelivery returns success without side effects.
+- A bill is marked paid only if the status is success (QRIS `00`) and the amount satisfies its `billing_type` (bcmath, against the stored `trx_amount`):
+
+  | `billing_type` | Rule |
+  | --- | --- |
+  | `c` (closed), `qris`, other, empty with `trx_amount` > 0 | paid == `trx_amount` |
+  | empty with `trx_amount` = 0 | treated as `o` (BNI opens such bills) |
+  | `o` (open) | any amount > 0 |
+  | `m` / `n` (minimum / open minimum) | paid >= `trx_amount` |
+  | `x` (open maximum) | 0 < paid <= `trx_amount` |
+  | `i` (installment) | `cumulative_payment_amount` >= `trx_amount`; smaller payments are recorded in `payment_amount` but the bill stays unpaid |
+
+  Source: BNI eCollection Technical Specification v3.0.3, section 3.6 `billing_type` and Appendix A
+  ("Fixed payment: ... exactly the same amount", "Minimum payment: ... greater than or equal",
+  "Open maximum payment: ... less than or equal to the requested amount multiple times",
+  "Installment/partial payment: ... multiple times as long as paid amount is less than the requested amount").
+  BNI publishes this PDF to registered billers only (no public BNI URL); a public copy:
+  https://crp.uid.ac.id/client/ujian/JadwalUjianID_4203/BNI_eCollection-API_V3.0.3.pdf
+
+  When the rule fails, `BniPaymentMismatch` fires, a warning is logged and the bill stays unpaid. Later payments on an already-paid open/installment bill are still recorded (`bni_callback_logs`, `BniPaymentReceived`) but do not re-fire `BniBillingPaid`.
+- QRIS signatures are verified over the raw request body (falling back to the re-minified JSON); only `IDR` amounts are accepted.
+  The string-to-sign follows the Bank Indonesia SNAP standard (ASPI): symmetric
+  `HMAC_SHA512(clientSecret, METHOD:EndpointUrl:AccessToken:Lowercase(HexEncode(SHA-256(minify(body)))):TimeStamp)`,
+  asymmetric `SHA256withRSA` over `METHOD:EndpointUrl:Lowercase(HexEncode(SHA-256(minify(body)))):TimeStamp`
+  (https://apidevportal.aspi-indonesia.or.id/api-services/keamanan). BNI's own QRIS portal is login-gated, so the
+  BNI-specific page could not be checked; the verifier fails closed on anything else.
+- BniEnc ciphertext (`data`) is masked in logs and never stored next to the decrypted payload (BniEnc has no integrity protection, so such pairs would expose the key).
+- `BniBillingPaid` fires exactly once per bill, after the DB transaction commits. Callbacks, `bni:reconcile` and `BniQrisClient::queryPayment()` all mark bills paid through `BniBillingSettler`, so the same status + amount rules apply everywhere.
+- SNAP access tokens issued to BNI are stored as SHA-256 hashes.
+- Controller logs (`BNI_LOGGING_ENABLED`) mask authorization/signature/token/secret fields and omit stack traces. Outbound calls use `bni.timeout` and are never retried.
+
+### Configuration
+
+```php
+'callback_timestamp_tolerance' => 300,
+'va_callback' => ['<va client_id>' => '<va secret_key>'],   // default: BNI_CLIENT_ID => BNI_VA_SECRET
+'callback' => [                                              // SNAP / QRIS inbound clients
+    '<X-CLIENT-KEY>' => ['client_secret' => '...', 'public_key_path' => 'storage/keys/bni.pem', 'signature_type' => 1],
+],
+```
+
+## ⬆️ Upgrading to 2.0
+
+1. Requires PHP 8.2+, Laravel 12 or 13, `ext-bcmath`.
+2. Publish and run the new migration (`bni_callback_logs`; the `bni_access_tokens` migration is now published too, so skip/delete it if you already have that table):
+   ```bash
+   php artisan vendor:publish --tag=bni-migrations
+   php artisan migrate
+   ```
+   Multi-tenant apps with per-tenant databases (e.g. stancl/tenancy) must run the new migrations in **every tenant database** (`php artisan tenants:migrate`), since callbacks and tokens are written to the tenant connection.
+3. Configure VA notification secrets: set `BNI_VA_SECRET` (with `BNI_CLIENT_ID`) or `bni.va_callback`. **Without it every VA notification is rejected.**
+4. `bni.callback` no longer ships a sample client; define your SNAP clients explicitly.
+5. QRIS notifications with an invalid signature, stale `X-TIMESTAMP` or invalid body are now rejected (previously accepted with HTTP 200).
+6. `BniPaymentReceived::$payload` is now the **decrypted** VA data (previously the raw `{client_id, data}` request).
+7. Access tokens are now stored hashed: tokens issued before the upgrade stop working (BNI re-requests one on 401; they expire within `oauth_timeout_minutes` anyway).
+8. Mock routes are off by default; set `BNI_MOCK_ROUTES=true` for local development.
+9. Listen to `BniPaymentMismatch` if you need to act on wrong-amount payments.
+
+---
+
 ## 🧪 Testing
 
 ```bash
-php artisan test
+composer test
 ```
 
 Atau dari Tinker:

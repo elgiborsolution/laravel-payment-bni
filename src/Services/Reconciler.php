@@ -6,7 +6,6 @@ use Carbon\CarbonImmutable;
 use ESolution\BNIPayment\Models\BniBilling;
 use ESolution\BNIPayment\Clients\BniVaClient;
 use ESolution\BNIPayment\Exceptions\BniApiException;
-use ESolution\BNIPayment\Events\BniBillingPaid;
 use ESolution\BNIPayment\Events\BniBillingExpired;
 
 class Reconciler
@@ -30,41 +29,43 @@ class Reconciler
             $results['processed']++;
             try {
                 $res = $this->va->inquiryVa($bill->trx_id, $clientId, $prefix, $secret);
-                $data = $res['data'] ?? [];
+                $data = $res['data'] ?? $res; // BaseClient returns the decrypted payload itself
 
-                $wasPaid = ! (is_null($bill->getOriginal('paid_at')));
                 $wasExpired = ! (is_null($bill->getOriginal('expired_at')));
 
+                // Mirror descriptive fields only; amount/payment fields change via BniBillingSettler.
                 $bill->virtual_account = $data['virtual_account'] ?? $bill->virtual_account;
-                $bill->trx_amount = $data['trx_amount'] ?? $bill->trx_amount;
                 $bill->customer_name = $data['customer_name'] ?? $bill->customer_name;
                 $bill->customer_email = $data['customer_email'] ?? $bill->customer_email;
                 $bill->customer_phone = $data['customer_phone'] ?? $bill->customer_phone;
                 $bill->billing_type = $data['billing_type'] ?? $bill->billing_type;
                 $bill->description = $data['description'] ?? $bill->description;
                 $bill->va_status = $data['va_status'] ?? $bill->va_status;
-                $bill->payment_amount = $data['payment_amount'] ?? $bill->payment_amount;
-                $bill->payment_ntb = $data['payment_ntb'] ?? $bill->payment_ntb;
                 $bill->last_inquiry_at = now();
-
-                $paidAtIso = $data['datetime_payment_iso8601'] ?? null;
-                $paidAt = $data['datetime_payment'] ?? null;
-                if (!empty($paidAtIso)) {
-                    $bill->paid_at = date('Y-m-d H:i:s', strtotime($paidAtIso));
-                } elseif (!empty($paidAt)) {
-                    $bill->paid_at = date('Y-m-d H:i:s', strtotime($paidAt));
-                }
-
-                if ($bill->paid_at) $results['paid']++;
 
                 $expiredIso = $data['datetime_expired_iso8601'] ?? null;
                 if (!empty($expiredIso)) $bill->expired_at = date('Y-m-d H:i:s', strtotime($expiredIso));
 
                 $bill->save();
 
-                if (!$wasPaid && $bill->paid_at) {
-                    event(new BniBillingPaid($bill));
-                }
+                $paidAt = $data['datetime_payment_iso8601'] ?? $data['datetime_payment'] ?? null;
+                $outcome = BniBillingSettler::apply(
+                    BniBilling::whereKey($bill->getKey()),
+                    'va',
+                    (string) ($data['payment_amount'] ?? ''),
+                    ! empty($paidAt), // BNI sets datetime_payment once the VA is paid
+                    [],
+                    [
+                        'payment_amount' => (string) ($data['payment_amount'] ?? ''),
+                        'payment_ntb' => $data['payment_ntb'] ?? null,
+                        'paid_at' => BniBillingSettler::date($paidAt),
+                    ],
+                    $data,
+                );
+
+                if ($outcome === 'paid') $results['paid']++;
+
+                $bill->refresh();
                 if (!$wasExpired && $bill->expired_at && !$bill->paid_at) {
                     event(new BniBillingExpired($bill));
                 }

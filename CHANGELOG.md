@@ -1,0 +1,37 @@
+# Changelog
+
+All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
+## [2.0.0] - 2026-12-25
+
+### Security
+- QRIS notify: `X-SIGNATURE` is now enforced (HMAC-SHA512 / RSA per `signature_type`), `X-TIMESTAMP` must be fresh, and the body is validated, all before any DB write or event.
+- VA callback / payment notification: payload must decrypt with the configured client secret (`bni.va_callback`); unauthenticated requests are rejected.
+- Idempotent callbacks via `bni_callback_logs.external_id` (unique); redelivery is a no-op.
+- Bills are marked paid only when the status is success and the amount equals `trx_amount` (bcmath); `BniBillingPaid` fires once, after commit.
+- `bni:reconcile` and `BniQrisClient::queryPayment()` now mark bills paid through the same path as callbacks (`BniBillingSettler`: row lock, success status + exact amount, event once after commit); inquiry responses no longer overwrite the stored `trx_amount`.
+- Amount rules follow the BNI `billing_type` (`c` exact, `o` any > 0, `m`/`n` minimum, `x` maximum, `i` installment by cumulative amount).
+- BniEnc ciphertext is masked in controller logs and no longer stored in `bni_payment_logs.response_payload`.
+- QRIS notify only accepts `IDR`.
+- Access-token endpoint checks `X-TIMESTAMP` freshness; issued tokens stored hashed.
+- Removed the hard-coded sample SNAP client/secret from `config/bni.php`.
+- Mock routes disabled unless `BNI_MOCK_ROUTES=true`.
+- Controller logs no longer include stack traces; more secret keys masked.
+
+### Added
+- `BniPaymentMismatch` event, `BniCallbackLog` model, `bni.callback_timestamp_tolerance`, `bni.va_callback`, `bni.routes.mock`.
+- Testbench test suite (`composer test`) and GitHub Actions CI.
+
+### Changed
+- `BniPaymentReceived::$payload` now carries the decrypted VA data.
+- Requires Laravel 12/13 (Laravel 11 dropped: security advisories), PHP ^8.2, ext-bcmath.
+
+### Fixed
+- A bill with no `billing_type` and `trx_amount` 0 is settled as open payment, matching BNI eCollection spec 3.6.
+- `BaseClient::snapRequest()` referenced `BniSnapAuth` without importing it.
+- Reconciler read `data` from the already-decrypted inquiry response, so it never detected payments.
+- `BniQrisAuth` / `BniQrisClient` default config read `bri.qris` (typo) and crashed on a missing `debug` key; default is now `bni.snap` + `bni.qris`.
+- Inbound QRIS signatures are verified over the raw request body first, so bodies with `\/` or `\uXXXX` escapes are no longer rejected.
+- SNAP requests now send exactly the minified JSON body that was signed (bodies containing `/` previously failed signature checks).
+- `bni:reconcile` read undefined `bni.secret` / `bni.prefix`; added them (`BNI_VA_SECRET`, `BNI_VA_PREFIX`).
+- Access-token migration is now publishable with `--tag=bni-migrations`.
