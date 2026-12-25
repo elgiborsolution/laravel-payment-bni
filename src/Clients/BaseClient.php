@@ -73,6 +73,16 @@ abstract class BaseClient
         }
     }
 
+    /**
+     * Amount for the decimal log column: the plain decimal string as sent (a float cast drops digits), else '0'.
+     */
+    protected function logAmount(mixed $value): string
+    {
+        $value = is_string($value) || is_int($value) || is_float($value) ? trim((string) $value) : '';
+
+        return preg_match('/^-?\d+(\.\d+)?$/', $value) ? $value : '0';
+    }
+
     protected function request(string $method, string $path, array $payload, $clientId = '', $prefix = '', $secret = ''): array
     {
         if ($this->channel === 'qris') {
@@ -174,10 +184,7 @@ abstract class BaseClient
         $externalId = (string) Str::uuid();
 
         // log request terlebih dahulu
-        $amount = 0;
-        if (isset($payload['amount']['value'])) {
-            $amount = (float) $payload['amount']['value'];
-        }
+        $amount = $this->logAmount($payload['amount']['value'] ?? null);
 
         $log = BniPaymentLog::create([
             'client_id'       => $clientId ?: ($snapConfig['client_id'] ?? ''),
@@ -297,10 +304,7 @@ abstract class BaseClient
         $externalId = (string) Str::uuid();
 
         // log request terlebih dahulu
-        $amount = 0;
-        if (isset($payload['amount']['value'])) {
-            $amount = (float) $payload['amount']['value'];
-        }
+        $amount = $this->logAmount($payload['amount']['value'] ?? null);
 
         $log = BniPaymentLog::create([
             'client_id'       => ($snapConfig['client_id'] ?? ''),

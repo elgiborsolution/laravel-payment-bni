@@ -2,6 +2,11 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [2.0.1] - 2026-12-25
+
+### Fixed
+- SNAP/QRIS request logs store `amount` as the validated plain decimal string sent to BNI instead of casting it to float, so the decimal log column keeps every digit. Non-numeric or exponent-notation values are logged as `0`.
+
 ## [2.0.0] - 2026-12-25
 
 ### Security
