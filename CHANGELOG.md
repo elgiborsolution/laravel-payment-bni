@@ -2,7 +2,7 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased] - 2.0.0
+## [2.0.0] - 2026-12-25
 
 ### Security
 - QRIS notify: `X-SIGNATURE` is now enforced (HMAC-SHA512 / RSA per `signature_type`), `X-TIMESTAMP` must be fresh, and the body is validated, all before any DB write or event.
