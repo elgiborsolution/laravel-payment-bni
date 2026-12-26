@@ -21,7 +21,13 @@ class BniFake
     public const VA_CLIENT_ID = '001';
     public const SNAP_CLIENT_ID = 'BNI-TEST-CLIENT';
 
+    private const OPERATIONS = ['create', 'update', 'inquiry', 'token', 'generate', 'query'];
+    private const SNAP_SERVICE = ['token' => '73', 'generate' => '47', 'query' => '51'];
+
     private static ?string $privatePem = null;
+
+    /** @var array<string, true> access tokens this fake issued */
+    private array $tokens = [];
 
     /** @var array<string, array> VA bills keyed by trx_id */
     private array $vaBills = [];
@@ -40,6 +46,9 @@ class BniFake
      */
     public static function fake(array $overrides = []): static
     {
+        if (! app()->runningUnitTests() && ! app()->environment('testing')) {
+            throw new \LogicException('BniFake can only be used in tests.');
+        }
         [$privatePath, $publicPath] = self::keyFiles();
         $vaSecret = Str::random(32);
         $snapSecret = Str::random(32);
@@ -85,6 +94,9 @@ class BniFake
      */
     public function failNext(string $operation, int|string|\Throwable $with = 500): static
     {
+        if (! in_array($operation, self::OPERATIONS, true)) {
+            throw new \InvalidArgumentException("Unknown BNI operation [{$operation}], expected one of: " . implode(', ', self::OPERATIONS));
+        }
         $this->failures[$operation][] = $with;
 
         return $this;
@@ -197,7 +209,7 @@ class BniFake
         return (string) ((config('bni.va_callback') ?? [])[$clientId] ?? config('bni.secret'));
     }
 
-    /** Decrypted VA payload or SNAP JSON body. */
+    /** Decrypted VA payload ([] when it does not decrypt) or SNAP JSON body. */
     private function payload(Request $request): array
     {
         $body = json_decode($request->body(), true) ?: [];
@@ -206,7 +218,48 @@ class BniFake
         }
         $clientId = (string) $body['client_id'];
 
-        return BniEnc::decrypt($body['data'], $clientId, $this->vaSecret($clientId)) ?? [];
+        try {
+            $data = BniEnc::decrypt((string) $body['data'], $clientId, $this->vaSecret($clientId));
+        } catch (\Throwable) {
+            $data = null; // wrong key yields garbage that BniEnc cannot parse
+        }
+
+        return is_array($data) ? $data : [];
+    }
+
+    /** Verifies outbound SNAP auth like BNI: RSA token signature, Bearer token issued here, HMAC/RSA X-SIGNATURE. */
+    private function snapAuthError(string $operation, Request $request)
+    {
+        $header = fn (string $name) => (string) ($request->header($name)[0] ?? '');
+        $key = openssl_pkey_get_public(file_get_contents(config('bni.snap.public_key_path')));
+        $rsaOk = fn (string $data) => ($raw = base64_decode($header('X-SIGNATURE'), true)) !== false
+            && openssl_verify($data, $raw, $key, OPENSSL_ALGO_SHA256) === 1;
+        $timestamp = $header('X-TIMESTAMP');
+        $service = self::SNAP_SERVICE[$operation];
+
+        if ($operation === 'token') {
+            return $rsaOk($header('X-CLIENT-KEY') . '|' . $timestamp)
+                ? null
+                : Http::response(['responseCode' => "401{$service}00", 'responseMessage' => 'Unauthorized. [Signature]'], 401);
+        }
+
+        $stringToSign = 'POST:' . parse_url($request->url(), PHP_URL_PATH);
+        $bodyHash = strtolower(hash('sha256', $request->body()));
+        $bearer = $header('Authorization');
+        if ($bearer === '') { // signature_type 2: RSA, no token
+            return $rsaOk("{$stringToSign}:{$bodyHash}:{$timestamp}")
+                ? null
+                : Http::response(['responseCode' => "401{$service}00", 'responseMessage' => 'Unauthorized. [Signature]'], 401);
+        }
+        $token = str_starts_with($bearer, 'Bearer ') ? substr($bearer, 7) : '';
+        if (! isset($this->tokens[$token])) {
+            return Http::response(['responseCode' => "401{$service}01", 'responseMessage' => 'Invalid Token (B2B)'], 401);
+        }
+        $expected = base64_encode(hash_hmac('sha512', "{$stringToSign}:{$token}:{$bodyHash}:{$timestamp}", (string) config('bni.snap.client_secret'), true));
+
+        return hash_equals($expected, $header('X-SIGNATURE'))
+            ? null
+            : Http::response(['responseCode' => "401{$service}00", 'responseMessage' => 'Unauthorized. [Signature]'], 401);
     }
 
     private function handle(Request $request)
@@ -219,12 +272,15 @@ class BniFake
         if (! empty($this->failures[$operation])) {
             return $this->failure($operation, array_shift($this->failures[$operation]));
         }
+        if (isset(self::SNAP_SERVICE[$operation]) && $error = $this->snapAuthError($operation, $request)) {
+            return $error;
+        }
 
         return match ($operation) {
             'token' => Http::response([
                 'responseCode' => '2007300',
                 'responseMessage' => 'Successful',
-                'accessToken' => Str::random(40),
+                'accessToken' => $this->issueToken(),
                 'tokenType' => 'BearerToken',
                 'expiresIn' => '900',
             ]),
@@ -240,7 +296,7 @@ class BniFake
             throw $with;
         }
         $snap = in_array($operation, ['token', 'generate', 'query'], true);
-        $service = ['token' => '73', 'generate' => '47', 'query' => '51'][$operation] ?? '';
+        $service = self::SNAP_SERVICE[$operation] ?? '';
 
         if (is_int($with)) {
             return Http::response($snap ? ['responseCode' => $with . $service . '00', 'responseMessage' => 'General Error'] : [], $with);
@@ -253,7 +309,17 @@ class BniFake
 
     private function va(string $operation, string $clientId, array $p)
     {
+        if ($p === []) { // undecryptable: wrong client id / secret
+            return Http::response(['status' => BniCode::IP_OR_CLIENTID_INVALID->value, 'message' => BniCode::describe('002')]);
+        }
         $trxId = (string) ($p['trx_id'] ?? '');
+        $known = isset($this->vaBills[$trxId]);
+        if ($operation === 'create' && $known) {
+            return Http::response(['status' => BniCode::DUPLICATE_BILLING_ID->value, 'message' => BniCode::describe('105')]);
+        }
+        if ($operation === 'update' && ! $known) {
+            return Http::response(['status' => BniCode::BILLING_NOT_FOUND->value, 'message' => BniCode::describe('101')]);
+        }
 
         if ($operation === 'inquiry') {
             if (! isset($this->vaBills[$trxId])) {
@@ -333,6 +399,14 @@ class BniFake
             'amount' => ['value' => $paid ? $bill['paidAmount'] : $bill['amount'], 'currency' => 'IDR'],
             'additionalInfo' => ['billNumber' => $bill['billNumber'] ?? null],
         ]);
+    }
+
+    private function issueToken(): string
+    {
+        $token = Str::random(40);
+        $this->tokens[$token] = true;
+
+        return $token;
     }
 
     private function digits(int $length): string

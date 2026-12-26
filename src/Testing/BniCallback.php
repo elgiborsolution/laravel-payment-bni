@@ -13,11 +13,13 @@ use Illuminate\Testing\TestResponse;
  * Builds correctly encrypted/signed inbound BNI requests for the package routes, using the credentials in
  * `config('bni.*')` (set by BniFake::fake()): VA = BniEnc with the first `bni.va_callback` client; QRIS = Bearer
  * token + X-SIGNATURE for the first `bni.callback` client. Encryption/signing happens in toRequest(), so sending
- * the same builder twice is a real redelivery (same idempotency key).
+ * the same builder twice is a real redelivery (same idempotency key). Only for tests.
  */
 class BniCallback
 {
     private ?string $token = null;
+
+    private bool $legacy = false;
 
     private function __construct(
         private string $kind,
@@ -70,6 +72,14 @@ class BniCallback
         return $this;
     }
 
+    /** VA only: target the legacy `/bni/va/payment-notification` route (same handler) instead of `/bni/va/callback`. */
+    public function legacy(): static
+    {
+        $this->legacy = true;
+
+        return $this;
+    }
+
     /** @return array{0: string, 1: string, 2: string, 3: array<string, string>} [method, uri, raw JSON body, headers] */
     public function toRequest(): array
     {
@@ -79,7 +89,7 @@ class BniCallback
             $clientId = (string) array_key_first(config('bni.va_callback') ?? []);
             $body = ['client_id' => $clientId, 'data' => BniEnc::encrypt($this->payload, $clientId, config('bni.va_callback')[$clientId] ?? '')];
 
-            return ['POST', route('bni.va.callback', [], false), json_encode($body), $headers];
+            return ['POST', route($this->legacy ? 'bni.va.payment_notification' : 'bni.va.callback', [], false), json_encode($body), $headers];
         }
 
         $clientId = (string) array_key_first(config('bni.callback') ?? []);
@@ -109,9 +119,15 @@ class BniCallback
         ]];
     }
 
-    /** Post the request through the test case's HTTP kernel. */
+    /**
+     * Post the request through the test case's HTTP kernel. QRIS first obtains its Bearer token from the real
+     * SNAP B2B token route (`/api/bni/{tenantId}/...`, tenant 'test' unless forTenant()).
+     */
     public function send($testCase): TestResponse
     {
+        if ($this->kind === 'qris' && $this->token === null) {
+            $this->token = (string) static::accessToken($this->tenantId ?? 'test')->send($testCase)->assertOk()->json('accessToken');
+        }
         [$method, $uri, $body, $headers] = $this->toRequest();
         $server = [];
         foreach ($headers as $name => $value) {
@@ -134,9 +150,12 @@ class BniCallback
         ], $overrides));
     }
 
-    /** Stores a token exactly like AuthTokenB2BController does (SHA-256 hash), on the default connection. */
+    /** toRequest() without send(): stores a token like AuthTokenB2BController does (SHA-256 hash), on the default connection. */
     private function issueToken(string $clientId): string
     {
+        if (! app()->runningUnitTests() && ! app()->environment('testing')) {
+            throw new \LogicException('BniCallback can only be used in tests.');
+        }
         $token = Str::random(64);
         DB::table('bni_access_tokens')->insert([
             'client_id' => $clientId,

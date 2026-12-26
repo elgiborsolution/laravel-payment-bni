@@ -554,7 +554,7 @@ Event::assertDispatchedTimes(BniBillingPaid::class, 1);
 
 QRIS: `BniCallback::qrisPaid($billing)` / `qrisFailed($billing, '06')` (after `generateQr()` through the fake), amount
 mismatch via `['amount' => ['value' => '1.00']]`, outbound errors via `$bni->failNext('create', 500)`, reconcile via
-`$bni->markVaPaid($trxId)`. Full API: [AGENTS.md › Testing in apps](AGENTS.md#testing-in-apps).
+`$bni->markVaPaid($trxId)`, legacy VA route via `->legacy()`. The fake verifies outbound encryption/signatures like BNI and only runs in the `testing` environment. Full API: [AGENTS.md › Testing in apps](AGENTS.md#testing-in-apps).
 
 ### This package
 

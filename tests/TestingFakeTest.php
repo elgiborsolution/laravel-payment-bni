@@ -167,6 +167,71 @@ class TestingFakeTest extends TestCase
         Event::assertDispatchedTimes(BniBillingPaid::class, 2);
     }
 
+    public function test_helpers_refuse_to_run_outside_tests(): void
+    {
+        $billing = $this->generateQr();
+        $this->app['env'] = 'production';
+
+        foreach ([fn () => BniFake::fake(), fn () => BniCallback::qrisPaid($billing)->toRequest()] as $call) {
+            try {
+                $call();
+                $this->fail('expected LogicException');
+            } catch (\LogicException $e) {
+                $this->assertStringContainsString('can only be used in tests', $e->getMessage());
+            }
+        }
+        $this->app['env'] = 'testing'; // teardown migrations would prompt in production
+    }
+
+    public function test_fail_next_rejects_unknown_operation(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        $this->bni->failNext('createva');
+    }
+
+    public function test_va_business_errors_mirror_bni(): void
+    {
+        $this->createVa();
+        $client = app(BniVaClient::class);
+        $cid = config('bni.client_id');
+        $calls = [
+            '105' => fn () => $this->createVa(),
+            '101' => fn () => $client->updateVa(['client_id' => $cid, 'trx_id' => 'NOPE', 'trx_amount' => '1'], $cid, '', config('bni.secret')),
+            '002' => fn () => $client->createVa(['client_id' => $cid, 'trx_id' => 'INV-2', 'trx_amount' => '1'], $cid, '', 'wrong-secret'),
+        ];
+        foreach ($calls as $code => $call) {
+            try {
+                $call();
+                $this->fail("expected BNI {$code}");
+            } catch (BniApiException $e) {
+                $this->assertSame((string) $code, $e->bniCode);
+            }
+        }
+        $this->assertDatabaseCount('bni_billings', 1);
+    }
+
+    public function test_outbound_qris_with_wrong_client_secret_gets_401(): void
+    {
+        $client = new BniQrisClient(array_merge(config('bni.snap'), config('bni.qris'), ['client_secret' => 'wrong']));
+
+        try {
+            $client->generateQr(['partnerReferenceNo' => 'INV-Q9', 'amount' => ['value' => '1.00', 'currency' => 'IDR']]);
+            $this->fail('expected BniApiException');
+        } catch (BniApiException $e) {
+            $this->assertSame('HTTP_401', $e->bniCode);
+        }
+        $this->assertDatabaseCount('bni_billings', 0);
+    }
+
+    public function test_va_legacy_payment_notification_route(): void
+    {
+        Event::fake([BniBillingPaid::class]);
+
+        BniCallback::vaPaid($this->createVa())->legacy()->send($this)->assertOk()->assertJson(['status' => '000']);
+
+        Event::assertDispatchedTimes(BniBillingPaid::class, 1);
+    }
+
     public function test_assert_nothing_sent(): void
     {
         $this->bni->assertNothingSent();
