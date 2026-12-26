@@ -145,4 +145,32 @@ class OutboundClientTest extends TestCase
 
         $this->assertSame(['1234567890123.45', '0', '0'], $logged);
     }
+
+    public function test_connection_errors_are_bni_api_exceptions(): void
+    {
+        Http::fake(fn () => throw new \Illuminate\Http\Client\ConnectionException('timed out'));
+
+        try {
+            (new BniVaClient())->createVa($this->vaPayload(), self::VA_CLIENT, '', self::VA_SECRET);
+            $this->fail('expected BniApiException');
+        } catch (BniApiException $e) {
+            $this->assertSame(BniApiException::CONNECTION_ERROR, $e->bniCode);
+            $this->assertSame('va', $e->context['channel']);
+        }
+
+        $this->expectException(BniApiException::class);
+        $this->qrisClient()->generateQr(['partnerReferenceNo' => 'INV-1', 'amount' => ['value' => '1.00', 'currency' => 'IDR']]);
+    }
+
+    public function test_query_payment_of_an_unknown_bill_throws_typed_exception(): void
+    {
+        Http::fake();
+        $this->expectException(\ESolution\BNIPayment\Exceptions\BniBillingNotFoundException::class);
+        $this->qrisClient()->queryPayment('NOPE');
+    }
+
+    public function test_config_errors_are_validation_exceptions(): void
+    {
+        $this->assertInstanceOf(\ESolution\BNIPayment\Exceptions\BniValidationException::class, new \ESolution\BNIPayment\Exceptions\BniConfigException('x'));
+    }
 }

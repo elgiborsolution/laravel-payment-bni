@@ -4,7 +4,7 @@ namespace ESolution\BNIPayment\Http\Controllers;
 
 use Dedoc\Scramble\Attributes\BodyParameter;
 use Dedoc\Scramble\Attributes\HeaderParameter;
-use ESolution\BNIPayment\Events\BniPaymentReceived;
+use ESolution\BNIPayment\Events\BniVaNotificationReceived;
 use ESolution\BNIPayment\Http\Controllers\Concerns\LogsBniControllerActivity;
 use ESolution\BNIPayment\Models\BniBilling;
 use ESolution\BNIPayment\Models\BniCallbackLog;
@@ -232,7 +232,7 @@ class BniCallbackController extends Controller
                 ]);
 
                 if ($channel === 'va') {
-                    DB::afterCommit(fn () => event(new BniPaymentReceived($payload, $paymentLog->id)));
+                    DB::afterCommit(fn () => event(new BniVaNotificationReceived($payload, $paymentLog->id)));
                 }
 
                 $outcome = BniBillingSettler::apply($billing(), $channel, $paidAmount, $success, $statusAttributes, $paidAttributes, $payload, $tenantId);

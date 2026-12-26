@@ -3,7 +3,7 @@
 namespace ESolution\BNIPayment\Tests;
 
 use ESolution\BNIPayment\Events\BniBillingPaid;
-use ESolution\BNIPayment\Events\BniPaymentReceived;
+use ESolution\BNIPayment\Events\BniVaNotificationReceived;
 use ESolution\BNIPayment\Models\BniBilling;
 use ESolution\BNIPayment\Services\BniEnc;
 use Illuminate\Support\Facades\Event;
@@ -277,7 +277,7 @@ class CallbackSecurityTest extends TestCase
 
         $this->assertDatabaseCount('bni_payment_logs', 0);
         $this->assertNull(BniBilling::where('trx_id', 'VA-1')->first()->paid_at);
-        Event::assertNotDispatched(BniPaymentReceived::class);
+        Event::assertNotDispatched(BniVaNotificationReceived::class);
         Event::assertNotDispatched(BniBillingPaid::class);
     }
 
@@ -294,8 +294,8 @@ class CallbackSecurityTest extends TestCase
         $this->assertNotNull($billing->paid_at);
         $this->assertSame('NTB-1', $billing->payment_ntb);
         Event::assertDispatchedTimes(BniBillingPaid::class, 1);
-        Event::assertDispatchedTimes(BniPaymentReceived::class, 1);
-        Event::assertDispatched(BniPaymentReceived::class, fn ($e) => $e->payload['trx_id'] === 'VA-1');
+        Event::assertDispatchedTimes(BniVaNotificationReceived::class, 1);
+        Event::assertDispatched(BniVaNotificationReceived::class, fn ($e) => $e->payload['trx_id'] === 'VA-1');
     }
 
     public function test_va_amount_mismatch_is_not_marked_paid(): void

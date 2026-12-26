@@ -140,9 +140,13 @@ class TestingFakeTest extends TestCase
                 $this->assertSame($code, $e->bniCode);
             }
         }
-        $this->expectException(ConnectionException::class);
         try {
             $this->generateQr();
+            $this->fail('expected BniApiException');
+        } catch (BniApiException $e) {
+            // connection errors are BniApiException too (typed, previous = the ConnectionException)
+            $this->assertSame(BniApiException::CONNECTION_ERROR, $e->bniCode);
+            $this->assertInstanceOf(ConnectionException::class, $e->getPrevious());
         } finally {
             Http::assertSentCount(3); // 2 VA creates + token (a thrown request is not recorded), no retries
             $this->assertDatabaseCount('bni_billings', 0);

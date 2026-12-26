@@ -2,6 +2,7 @@
 
 namespace ESolution\BNIPayment\Clients;
 
+use ESolution\BNIPayment\Exceptions\BniBillingNotFoundException;
 use ESolution\BNIPayment\Services\BniBillingSettler;
 use ESolution\BNIPayment\Services\BniQrisAuth;
 
@@ -164,7 +165,7 @@ class BniQrisClient extends BaseClient
         if (is_string($input)) {
             $billing = BniBilling::where('trx_id', $input)->first();
             if (!$billing) {
-                throw new \InvalidArgumentException("Billing record not found for Partner Reference No: {$input}");
+                throw new BniBillingNotFoundException("Billing record not found for Partner Reference No: {$input}");
             }
 
             return [

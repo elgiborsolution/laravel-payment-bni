@@ -58,7 +58,9 @@ final class BniBillingSettler
             }
 
             if ($outcome === 'paid') {
-                DB::afterCommit(fn () => event(new BniBillingPaid($bill, $tenantId)));
+                // Built now so the snapshot is the settled row; an invalid amount rolls the settle back.
+                $paid = new BniBillingPaid($bill, $tenantId, $channel, $payload);
+                DB::afterCommit(fn () => event($paid));
             } elseif ($outcome === 'mismatch') {
                 Log::warning('[BNI Payment] amount mismatch, bill not marked paid', [
                     'channel' => $channel,

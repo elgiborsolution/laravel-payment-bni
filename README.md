@@ -13,31 +13,33 @@ Laravel package to integrate **BNI Virtual Account / eCollection** and **BNI QRI
 - ✅ Error handling granular (kode BNI)
 - ✅ DB Config (override config file)
 - ✅ Mirror billing + reconcile (scheduler)
-- ✅ Events: `BniPaymentReceived`, `BniBillingPaid`, `BniBillingExpired`, `BniPaymentMismatch`
+- ✅ Events: `BniBillingPaid` (implements laravel-support `PaymentReceived`), `BniVaNotificationReceived`, `BniBillingExpired`, `BniPaymentMismatch`
 - ✅ Unit tests (Orchestra), OpenAPI 3.1 spec (`docs/openapi.json`)
 
 ---
 
-## 📦 Installation
+## Installation
 
 ```bash
 composer require elgibor-solution/laravel-payment-bni
 ```
 
-Publish config & migrations, then migrate. Migrations are **publish-only** (not auto-loaded), so always run
-`vendor:publish --tag=bni-migrations` then `migrate`, also after upgrading to a version that adds a migration:
+Publish config & migrations, then migrate. Migrations are **publish-only** (not auto-loaded), so always publish
+them (`bni:install` or `vendor:publish --tag=bni-migrations`) then `migrate`, also after upgrading to a version that
+adds a migration:
 
 ```bash
-php artisan vendor:publish --tag=bni-config
-php artisan vendor:publish --tag=bni-migrations
-php artisan migrate
+php artisan bni:install   # publishes bni-config + bni-migrations (existing files kept unless --force), prints next steps
+php artisan migrate       # + php artisan tenants:migrate when you use the tenant QRIS routes
 ```
+
+Requires PHP ^8.3, Laravel 12 or 13 and `elgibor-solution/laravel-support` ^1.0 (installed automatically).
 
 See [AGENTS.md](AGENTS.md) for a compact reference (API, routes, events, invariants).
 
 ---
 
-## ⚙️ Configuration
+## Configuration
 
 File utama konfigurasi: **`config/bni.php`**
 
@@ -103,19 +105,16 @@ return [
     ],
 
     'routes' => [
-        'prefix' => env('BNI_ROUTE_PREFIX', ''),
-        'middleware' => ['api'],
+        'enabled' => true,                         // false: no routes at all
+        'prefix' => env('BNI_ROUTE_PREFIX', ''),   // callback routes; SNAP tenant routes always live under api/
+        'webhook_middleware' => ['api'],           // every callback route (signatures are checked in code)
+        'mock' => (bool) env('BNI_MOCK_ROUTES', false),
     ],
 
     'qris' => [
         'merchant_id' => env('BNI_QRIS_MERCHANT_ID', ''),
         'terminal_id' => env('BNI_QRIS_TERMINAL_ID', ''),
         'path_access_token'  => env('BNI_QRIS_PATH_ACCESS_TOKEN', '/access-token/b2b'),
-        'path_generate_qr'   => env('BNI_QRIS_PATH_GENERATE_QR', '/v1.0/debit/payment-qr/qr-mpm'),
-        'path_query_payment' => env('BNI_QRIS_PATH_QUERY_PAYMENT', '/v1.0/debit/payment-qr/qr-mpm/status'),
-        // fallback lama
-        'path_create_dynamic' => '/qris/create',
-        'path_inquiry_status' => '/qris/inquiry',
     ],
 
     'schedule' => [
@@ -126,6 +125,45 @@ return [
 ```
 
 > ⚠️ **Catatan:** Untuk VA / eCollection masih memakai mekanisme lama (BniEnc). SNAP BI khusus untuk channel `qris`.
+
+Responses: every route is a BNI callback, so bodies always use BNI's formats (`{"status": "000"}`, SNAP
+`responseCode`), also when the app sets `ELGIBOR_RESPONSE_ENVELOPE=true` (the envelope never applies to callbacks).
+
+---
+
+## Permissions
+
+None. All routes are provider callbacks authenticated by signature/encryption; VA/QRIS creation is done in PHP.
+
+---
+
+## Events
+
+All in `ESolution\BNIPayment\Events\`, dispatched after the DB transaction commits.
+
+| Event | When | Payload |
+| --- | --- | --- |
+| `BniBillingPaid` | A bill became paid (callback, `bni:reconcile` or `queryPayment()`), once | implements `ElgiborSolution\Support\Payments\PaymentReceived`; also `$billing`, `$tenantId` |
+| `BniVaNotificationReceived` | Every new verified VA notification (renamed from `BniPaymentReceived` in 3.0) | `array $payload` (decrypted VA data), `int $apiCallId` |
+| `BniPaymentMismatch` | Success status but the amount fails the `billing_type` rule; bill stays unpaid | `$billing`, `string $paidAmount`, `array $payload`, `$tenantId` |
+| `BniBillingExpired` | `bni:reconcile` sees an expired bill | `$billing` |
+
+Mark invoices paid in one (queued) listener for every bank:
+
+```php
+use ElgiborSolution\Support\Payments\PaymentReceived;
+
+Event::listen(PaymentReceived::class, WritePaymentJournal::class);
+// $payment->provider() 'bni', channel() 'va'|'qris', reference() = trx_id, amount() "150000.00",
+// currency() 'IDR', paidAt(), tenant() (tenant QRIS routes, else null), verified() true, raw() = payload,
+// idempotencyKey() "bni:va::INV-1" -> use it as the journal's unique key
+```
+
+Getters return values captured when the bill was settled (safe for queued listeners; they never re-read
+`$billing`). Bill types: `BniBillingPaid` fires once, when a bill becomes paid. Installment (`i`) bills fire when the
+cumulative total reaches `trx_amount` (`amount()` = cumulative total; partial instalments fire nothing). Open (`o`)
+and min/max bills fire on the first accepted payment; later payments on an already-paid bill fire no paid event
+(`already_paid`, still `BniVaNotificationReceived`), so reconcile those from BNI reports.
 
 ---
 
@@ -140,7 +178,7 @@ return [
 | `BniEnc`                   | Enkripsi / dekripsi payload BNI VA                   |
 | `BniPaymentLog`            | Audit trail request/response                         |
 | `BniBilling`               | Mirror data billing VA di DB                         |
-| Event `BniPaymentReceived` | Dikirim saat ada webhook payment                     |
+| Event `BniVaNotificationReceived` | Dikirim saat ada webhook payment VA          |
 | Event `BniBillingPaid`     | Dikirim saat VA sukses dibayar                       |
 | Event `BniBillingExpired`  | Dikirim saat VA kedaluwarsa                          |
 
@@ -258,39 +296,24 @@ Route ini (juga `POST /bni/va/callback`, perilaku sama):
 - Mendekripsi payload `{"client_id","data"}` dengan secret dari `bni.va_callback` (gagal / client tidak dikenal / timestamp BNI kedaluwarsa → `401 {"status":"999"}`, tanpa tulis DB / event)
 - Idempoten per `trx_id` + `payment_ntb` (notifikasi ulang → `{"status":"000"}` tanpa efek)
 - Menandai `BniBilling` lunas hanya jika `payment_amount` == `trx_amount`
-- Mem-broadcast `BniPaymentReceived` (payload = data hasil dekripsi) dan `BniBillingPaid`, masing-masing sekali, setelah commit
+- Mem-broadcast `BniVaNotificationReceived` (payload = data hasil dekripsi) dan `BniBillingPaid`, masing-masing sekali, setelah commit
 
 ### 2. Contoh Listener
 
-Daftarkan listener di `EventServiceProvider`:
-
-```php
-protected $listen = [
-    \ESolution\BNIPayment\Events\BniPaymentReceived::class => [
-        \App\Listeners\HandleBniPaymentReceived::class,
-    ],
-];
-```
-
-Contoh listener sederhana:
+Tandai invoice lunas di listener `PaymentReceived` / `BniBillingPaid` (lihat [Events](#events)), bukan di
+`BniVaNotificationReceived`:
 
 ```php
 namespace App\Listeners;
 
-use ESolution\BNIPayment\Events\BniPaymentReceived;
+use ElgiborSolution\Support\Payments\PaymentReceived;
 
-class HandleBniPaymentReceived
+class MarkInvoicePaid
 {
-    public function handle(BniPaymentReceived $event)
+    public function handle(PaymentReceived $payment): void
     {
-        $payload = $event->payload;
-
-        // contoh: tandai invoice sebagai paid
-        $trxId = $payload['trx_id'] ?? null;
-
-        if ($trxId) {
-            // update invoice internal kamu di sini
-        }
+        // idempotent: $payment->idempotencyKey() unik per pembayaran
+        Invoice::where('number', $payment->reference())->update(['paid_at' => $payment->paidAt()]);
     }
 }
 ```
@@ -371,8 +394,6 @@ $response = $qris->queryPayment([
 $status = $response['responseCode'] ?? null;
 ```
 
-> `BniQrisClient::createDynamic()` dan `BniQrisClient::inquiryStatus()` masih ada sebagai alias untuk kompatibilitas mundur, namun disarankan pindah ke `generateQr()` dan `queryPayment()`.
-
 ---
 
 ## 🔑 Access Token B2B SNAP
@@ -446,7 +467,7 @@ Machine-readable spec: [`docs/openapi.json`](docs/openapi.json) (OpenAPI 3.1, ge
 | POST/PUT | `/bni/va/mock-*` | Only registered when `BNI_MOCK_ROUTES=true` (local dev only) |
 
 The package exposes no admin/app-facing HTTP routes (create VA / QRIS is done in PHP via the clients), so it defines no permissions.
-Callback routes use `bni.routes.middleware` (default `['api']`).
+Callback routes use `bni.routes.webhook_middleware` (default `['api']`); `bni.routes.enabled = false` registers none.
 
 **Multi-tenancy:** only the `{tenantId}` routes (SNAP B2B token and QRIS `qr-mpm-notify`) initialize the tenant
 (stancl/tenancy, `config('tenancy.tenant_model')`) and use the tenant connection. `/bni/va/callback`,
@@ -476,7 +497,7 @@ connection only, so VA bills must be stored there.
   BNI publishes this PDF to registered billers only (no public BNI URL); a public copy:
   https://crp.uid.ac.id/client/ujian/JadwalUjianID_4203/BNI_eCollection-API_V3.0.3.pdf
 
-  When the rule fails, `BniPaymentMismatch` fires, a warning is logged and the bill stays unpaid. Later payments on an already-paid open/installment bill are still recorded (`bni_callback_logs`, `BniPaymentReceived`) but do not re-fire `BniBillingPaid`.
+  When the rule fails, `BniPaymentMismatch` fires, a warning is logged and the bill stays unpaid. Later payments on an already-paid open/installment bill are still recorded (`bni_callback_logs`, `BniVaNotificationReceived`) but do not re-fire `BniBillingPaid`.
 - QRIS signatures are verified over the raw request body (falling back to the re-minified JSON); only `IDR` amounts are accepted.
   The string-to-sign follows the Bank Indonesia SNAP standard (ASPI): symmetric
   `HMAC_SHA512(clientSecret, METHOD:EndpointUrl:AccessToken:Lowercase(HexEncode(SHA-256(minify(body)))):TimeStamp)`,
@@ -498,41 +519,7 @@ connection only, so VA bills must be stored there.
 ],
 ```
 
-## ⬆️ Upgrading to 2.2
-
-- Installment (`billing_type` `i`) bills: once paid, `payment_amount` now holds the cumulative total instead of only the
-  last instalment. If a listener added instalments itself on top of `payment_amount`, read `payment_amount` directly.
-
-## ⬆️ Upgrading to 2.1
-
-Publish the new index migration, then migrate (`migrate` alone does nothing: migrations are publish-only; 2.1.0's tag
-missed this file, fixed in 2.2.0):
-
-```bash
-php artisan vendor:publish --tag=bni-migrations
-php artisan migrate
-```
-
-## ⬆️ Upgrading to 2.0
-
-1. Requires PHP 8.2+, Laravel 12 or 13, `ext-bcmath`.
-2. Publish and run the new migration (`bni_callback_logs`; the `bni_access_tokens` migration is now published too, so skip/delete it if you already have that table):
-   ```bash
-   php artisan vendor:publish --tag=bni-migrations
-   php artisan migrate
-   ```
-   Multi-tenant apps with per-tenant databases (e.g. stancl/tenancy) must run the new migrations in **every tenant database** (`php artisan tenants:migrate`), since the tenant-aware QRIS routes (`/api/bni/{tenantId}/...`) write tokens and callbacks to the tenant connection. VA callbacks and `bni:reconcile` use the central connection only.
-3. Configure VA notification secrets: set `BNI_VA_SECRET` (with `BNI_CLIENT_ID`) or `bni.va_callback`. **Without it every VA notification is rejected.**
-4. `bni.callback` no longer ships a sample client; define your SNAP clients explicitly.
-5. QRIS notifications with an invalid signature, stale `X-TIMESTAMP` or invalid body are now rejected (previously accepted with HTTP 200).
-6. `BniPaymentReceived::$payload` is now the **decrypted** VA data (previously the raw `{client_id, data}` request).
-7. Access tokens are now stored hashed: tokens issued before the upgrade stop working (BNI re-requests one on 401; they expire within `oauth_timeout_minutes` anyway).
-8. Mock routes are off by default; set `BNI_MOCK_ROUTES=true` for local development.
-9. Listen to `BniPaymentMismatch` if you need to act on wrong-amount payments.
-
----
-
-## 🧪 Testing
+## Testing
 
 ### In your app
 
@@ -573,6 +560,14 @@ php artisan tinker
 
 ---
 
+## Upgrading
+
+3.0 changes the routes config (`routes.middleware` → `routes.webhook_middleware`), implements laravel-support's
+`PaymentReceived` on `BniBillingPaid`, renames `BniPaymentReceived` to `BniVaNotificationReceived`, adds typed
+exceptions and requires PHP ^8.3. Step-by-step diffs for every version: [UPGRADE.md](UPGRADE.md).
+
+---
+
 ## 🤝 Contributing
 
 Pull request dan issue sangat diterima.
@@ -598,5 +593,8 @@ https://elgibor-solution.com
 ### Exceptions
 
 All package exceptions extend `ESolution\BNIPayment\Exceptions\BniException` (a `RuntimeException`):
-`BniApiException` (BNI API / access-token errors; `bniCode`, `response`) and `BniConfigException`
-(missing or invalid keys/credentials). Catch `BniException` to handle both.
+`BniApiException` (every outbound failure: HTTP error, BNI error code, or connection error/timeout with
+`bniCode = 'CONNECTION_ERROR'`; `bniCode`, `response`, `context`), `BniValidationException` (invalid input or
+configuration; `BniConfigException` = missing/invalid keys or credentials extends it) and
+`BniBillingNotFoundException` (`BniQrisClient::queryPayment('<trx_id>')` for an unknown bill). Catch `BniException`
+to handle all. `src/Testing` helpers throw `LogicException` / `InvalidArgumentException` (test misuse).
