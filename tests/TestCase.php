@@ -2,6 +2,7 @@
 
 namespace ESolution\BNIPayment\Tests;
 
+use ElgiborSolution\Support\SupportServiceProvider;
 use ESolution\BNIPayment\BNIPaymentServiceProvider;
 use Orchestra\Testbench\TestCase as Orchestra;
 
@@ -9,7 +10,7 @@ abstract class TestCase extends Orchestra
 {
     protected function getPackageProviders($app)
     {
-        return [BNIPaymentServiceProvider::class];
+        return [SupportServiceProvider::class, BNIPaymentServiceProvider::class];
     }
 
     protected function defineEnvironment($app)
