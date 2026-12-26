@@ -11,7 +11,7 @@ php artisan migrate
 ```
 
 - Migrations are **publish-only** (the provider does not auto-load them): run `vendor:publish --tag=bni-migrations` then `migrate`, again after every upgrade that adds a migration. Multi-tenant apps (stancl/tenancy) also run them in every tenant DB (`tenants:migrate`) for the tenant-aware QRIS routes; VA tables are used on the central DB (see Tenancy scope).
-- Requires PHP ^8.3, Laravel 12/13, `elgibor-solution/laravel-support` ^1.0.
+- Requires PHP ^8.3, Laravel 12/13, `elgibor-solution/laravel-support` ^1.1.
 - Routes and the `bni:reconcile` / `bni:install` commands are registered automatically.
 - Required env: VA `BNI_CLIENT_ID`, `BNI_VA_SECRET` (without it every VA notification is rejected), `BNI_VA_PREFIX`; QRIS `BNI_SNAP_CLIENT_ID`, `BNI_SNAP_CLIENT_SECRET`, `BNI_SNAP_PARTNER_ID`, `BNI_SNAP_PRIVATE_KEY_PATH`, `BNI_QRIS_MERCHANT_ID`, `BNI_QRIS_TERMINAL_ID`; inbound SNAP clients in `bni.callback`.
 

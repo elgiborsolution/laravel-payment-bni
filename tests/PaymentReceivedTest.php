@@ -117,4 +117,17 @@ class PaymentReceivedTest extends TestCase
         Event::assertNotDispatched(BniBillingPaid::class);
         Event::assertDispatched(\ESolution\BNIPayment\Events\BniPaymentMismatch::class);
     }
+
+    public function test_queued_listener_gets_the_snapshot_even_after_the_bill_row_is_gone(): void
+    {
+        $bill = BniBilling::create(['trx_id' => 'VA-1', 'trx_amount' => '150000', 'billing_type' => 'c']);
+        BniCallback::vaPaid($bill)->send($this)->assertOk();
+
+        $queued = serialize($this->received[0]); // what a ShouldQueue listener stores
+        BniBilling::query()->delete();
+        $copy = unserialize($queued); // SerializesModels would throw ModelNotFoundException here
+
+        $this->assertSame('bni:va::VA-1', $copy->idempotencyKey());
+        $this->assertSame('VA-1', $copy->billing->trx_id);
+    }
 }

@@ -11,6 +11,7 @@ class BNIPaymentServiceProvider extends ServiceProvider
     public function register(): void
     {
         $this->mergeConfigFrom(__DIR__ . '/../config/bni.php', 'bni');
+        LegacyConfig::installCommand('bni', 'bni:install');
     }
 
     public function boot(): void

@@ -33,7 +33,7 @@ php artisan bni:install   # publishes bni-config + bni-migrations (existing file
 php artisan migrate       # + php artisan tenants:migrate when you use the tenant QRIS routes
 ```
 
-Requires PHP ^8.3, Laravel 12 or 13 and `elgibor-solution/laravel-support` ^1.0 (installed automatically).
+Requires PHP ^8.3, Laravel 12 or 13 and `elgibor-solution/laravel-support` ^1.1 (installed automatically).
 
 See [AGENTS.md](AGENTS.md) for a compact reference (API, routes, events, invariants).
 
@@ -155,7 +155,7 @@ use ElgiborSolution\Support\Payments\PaymentReceived;
 
 Event::listen(PaymentReceived::class, WritePaymentJournal::class);
 // $payment->provider() 'bni', channel() 'va'|'qris', reference() = trx_id, amount() "150000.00",
-// currency() 'IDR', paidAt(), tenant() (tenant QRIS routes, else null), verified() true, raw() = payload,
+// currency() 'IDR', paidAt(), tenant() (tenant QRIS route, else the current tenant), verified() true, raw() = payload,
 // idempotencyKey() "bni:va::INV-1" -> use it as the journal's unique key
 ```
 

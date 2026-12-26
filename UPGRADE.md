@@ -2,7 +2,7 @@
 
 ## From 2.x to 3.0
 
-Requires PHP ^8.3, Laravel 12 or 13 and `elgibor-solution/laravel-support` ^1.0 (installed automatically).
+Requires PHP ^8.3, Laravel 12 or 13 and `elgibor-solution/laravel-support` ^1.1 (installed automatically).
 
 Customized removed keys throw `LegacyConfigException` until they are moved: on HTTP requests, in queue workers,
 scheduled commands (`bni:reconcile`), `route:cache`/`optimize`/`config:cache` and `migrate`. Only maintenance commands
@@ -66,7 +66,10 @@ listeners) and one listener for every bank:
 ```
 
 The constructor gained optional `?string $channel = null, array $payload = []` (the settler passes both) and the event
-is built inside the settling transaction. `tenant()` is null for `''`/`'default'`.
+is built inside the settling transaction. `tenant()` is null for `''`/`'default'`. The event no longer uses
+`SerializesModels`: a queued listener receives `$event->billing` as it was when the bill settled (not re-fetched),
+so re-read the row yourself if you need its current state. `queryPayment()` and `bni:reconcile` now fill the tenant
+from the current tenant (`TenantResolver::current()`, e.g. an initialized stancl tenant); run them per tenant.
 
 ### Settlement
 

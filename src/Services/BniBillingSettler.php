@@ -3,6 +3,7 @@
 namespace ESolution\BNIPayment\Services;
 
 use ElgiborSolution\Support\Payments\Amount;
+use ElgiborSolution\Support\Tenancy\TenantResolver;
 use ESolution\BNIPayment\Events\BniBillingPaid;
 use ESolution\BNIPayment\Events\BniPaymentMismatch;
 use ESolution\BNIPayment\Models\BniBilling;
@@ -33,6 +34,9 @@ final class BniBillingSettler
         array $payload = [],
         $tenantId = null,
     ): string {
+        // Callers without a route tenant (queryPayment, reconcile) settle for the current tenant, so the idempotency key stays per tenant.
+        $tenantId ??= app(TenantResolver::class)->current();
+
         return DB::transaction(function () use ($billing, $channel, $paidAmount, $success, $statusAttributes, $paidAttributes, $payload, $tenantId) {
             /** @var BniBilling|null $bill */
             $bill = $billing->lockForUpdate()->first();

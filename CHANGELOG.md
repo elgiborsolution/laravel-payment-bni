@@ -6,7 +6,7 @@ All notable changes to this project are documented here. Format: [Keep a Changel
 
 ### Breaking
 See [UPGRADE.md](UPGRADE.md#from-2x-to-30) for every change with a diff.
-- Requires PHP ^8.3 and `elgibor-solution/laravel-support` ^1.0.
+- Requires PHP ^8.3 and `elgibor-solution/laravel-support` ^1.1.
 - Routes config: `routes.middleware` renamed `routes.webhook_middleware`, new `routes.enabled`; routes registered with
   `PackageRoutes::webhooks()` (SNAP tenant routes keep the literal `api/` prefix). URLs, names and middleware are
   unchanged with the defaults. Removed unread `qris.path_generate_qr` / `qris.path_query_payment`. Customized removed
@@ -15,10 +15,12 @@ See [UPGRADE.md](UPGRADE.md#from-2x-to-30) for every change with a diff.
 - `BniPaymentReceived` renamed `BniVaNotificationReceived`.
 - `BniBillingPaid` implements laravel-support `PaymentReceived` with plain values captured at settle time
   (`provider`, `channel`, `reference`, `amount`, `currency`, `paidAt`, `tenant`, `verified`, `raw`,
-  `idempotencyKey`), built inside the settle transaction.
+  `idempotencyKey`), built inside the settle transaction. `$billing`/`$tenantId` kept. No longer uses
+  `SerializesModels`: queued listeners get the settled `$billing` as serialized, never a re-fetched row.
+- `queryPayment()` and `bni:reconcile` set the event tenant from the current tenant (laravel-support
+  `TenantResolver::current()`), so the idempotency key is per tenant (`bni:qris:t1:INV-1`).
 - A paid amount with a non-zero digit past two decimals is a mismatch (`BniPaymentMismatch`, bill stays unpaid) in
   callbacks, `bni:reconcile` and `queryPayment()`.
-  `$billing`/`$tenantId` kept.
 - Outbound connection errors/timeouts throw `BniApiException` (`bniCode` `CONNECTION_ERROR`) instead of
   `ConnectionException`; `queryPayment()` of an unknown bill throws `BniBillingNotFoundException` instead of
   `InvalidArgumentException`; `BniConfigException` extends the new `BniValidationException`.

@@ -9,7 +9,6 @@ use ElgiborSolution\Support\Payments\PaymentReceived;
 use ESolution\BNIPayment\Models\BniBilling;
 use Illuminate\Broadcasting\InteractsWithSockets;
 use Illuminate\Foundation\Events\Dispatchable;
-use Illuminate\Queue\SerializesModels;
 
 /**
  * A bill became paid (callback, reconcile or queryPayment), fired once after commit by BniBillingSettler.
@@ -18,7 +17,8 @@ use Illuminate\Queue\SerializesModels;
  */
 class BniBillingPaid implements PaymentReceived
 {
-    use DerivesIdempotencyKey, Dispatchable, InteractsWithSockets, SerializesModels;
+    // No SerializesModels: a queued listener must not re-fetch the bill (row may be gone, or the worker may be on another tenant DB).
+    use DerivesIdempotencyKey, Dispatchable, InteractsWithSockets;
 
     public readonly string $channel;
 
@@ -36,7 +36,7 @@ class BniBillingPaid implements PaymentReceived
     public readonly array $payload;
 
     /**
-     * @param  BniBilling  $billing  kept for 2.x listeners; the getters never read it
+     * @param  BniBilling  $billing  kept for 2.x listeners (serialized as the settled row, not re-fetched); the getters never read it
      * @param  string|null  $channel  va|qris (null: qris when the bill has a QRIS reference, else va)
      * @param  array<string, mixed>  $payload  verified provider data (decrypted VA data or the QRIS body)
      */
