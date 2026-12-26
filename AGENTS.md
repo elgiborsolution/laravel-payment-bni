@@ -55,8 +55,8 @@ php artisan migrate
 | `routes` | `prefix`, `middleware` (callbacks), `mock` (dev-only mock routes) |
 | `callback_timestamp_tolerance` | Max `X-TIMESTAMP` skew in seconds (default 300) |
 | `va_callback` | `client_id => secret` for decrypting VA notifications; unknown clients rejected |
-| `snap` | QRIS SNAP base URLs, version, client id/key/secret, partner id, key paths, `signature_type` (1 HMAC+token, 2 RSA) |
-| `qris` | Merchant/terminal id and SNAP paths |
+| `snap` | QRIS SNAP base URLs, `timeout` for SNAP calls, version, client id/key/secret, partner id, key paths, `signature_type` (1 HMAC+token, 2 RSA) |
+| `qris` | `merchant_id`, `terminal_id` (filled into QR requests), `path_access_token` (token path). `path_generate_qr` / `path_query_payment` are **not read**: `BniQrisClient` hardcodes `/qr/qr-mpm-generate` and `/qr/qr-mpm-query` |
 | `schedule` | `enabled`, `cron` for `bni:reconcile` |
 | `logging` | `enabled`: controller request/response logs (masked) |
 | `callback` | Inbound SNAP clients keyed by `X-CLIENT-KEY` (`client_secret`, `public_key_path`, `signature_type`) |
@@ -85,7 +85,7 @@ None. All routes are provider callbacks authenticated by signature/encryption; t
 
 ### Accounting journals (app responsibility)
 
-There is no payment-to-accounting bridge package (company decision). Apps write their own journals in a listener on `BniBillingPaid`, keyed on the payment request id `$event->billing->trx_id` (e.g. unique journal reference), so a replay or a second settle path can never post twice. Use `$event->billing->payment_amount` (decimal string) with bcmath.
+There is no payment-to-accounting bridge package (company decision). Apps write their own journals in a listener on `BniBillingPaid`, keyed on the payment request id `$event->billing->trx_id` (e.g. unique journal reference), so a replay or a second settle path can never post twice. Use `$event->billing->payment_amount` (decimal string) with bcmath: it is the amount paid on the bill, i.e. the cumulative total for installment (`i`) bills (`cumulative_payment_amount`), the single payment otherwise.
 
 ## Testing in apps
 
@@ -107,16 +107,17 @@ QRIS signing helpers: see `tests/CallbackSecurityTest.php` (`qrisToken()`, `sign
 
 - Callbacks authenticate before any side effect; fail closed on unknown client / bad signature / stale timestamp.
 - Idempotency via unique `bni_callback_logs.external_id`; repeat = no-op success.
+- Installment (`i`) bills store the running total in `payment_amount` on partial and on paid settles.
 - Bills become paid only via `BniBillingSettler` (row lock, status + amount rule, `BniBillingPaid` once after commit).
 - Money: decimal strings + bcmath, never float. Inquiry responses never overwrite stored `trx_amount`.
 - BniEnc ciphertext is never logged or stored next to plaintext. Secrets/tokens masked in logs; issued tokens stored as SHA-256.
-- Outbound calls use `bni.timeout` and are never retried.
+- Outbound calls are never retried. VA (eCollection) uses `bni.timeout`; QRIS/SNAP calls and the SNAP token use `bni.snap.timeout` (falls back to `bni.timeout`).
 - Released migrations are immutable: schema changes get a new, rerun-safe (guarded) migration; publish tag `bni-migrations` must cover every migration file (tested).
 - Mock routes stay off unless `BNI_MOCK_ROUTES=true`.
 
 ## Working on this repo
 
-- `composer test` (PHPUnit + Orchestra Testbench, sqlite in-memory), `composer validate --strict`, `composer audit`.
+- `composer install`, then `composer test` (PHPUnit + Orchestra Testbench, sqlite in-memory), `composer validate --strict`, `composer audit`.
 - Tests in `tests/` (`CallbackSecurityTest`, `AmountMatchTest`, `InquirySettlementTest`, `OutboundClientTest`, `MigrationTest`).
 - CI (`.github/workflows/ci.yml`): PHP 8.3 / Laravel 12 and PHP 8.4 / Laravel 13.
 - Versioning: SemVer, tags without prefix (e.g. `2.1.0`). Every change gets a `CHANGELOG.md` entry. Breaking change = next major + README "Upgrading".

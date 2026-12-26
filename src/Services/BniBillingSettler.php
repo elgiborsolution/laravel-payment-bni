@@ -45,7 +45,10 @@ final class BniBillingSettler
 
             if ($bill && $outcome !== 'already_paid') {
                 $attributes = match ($outcome) {
-                    'paid' => $statusAttributes + $paidAttributes,
+                    // Installment: store the running total, not just the last instalment (validated by amountOutcome).
+                    'paid' => strtolower((string) $bill->billing_type) === 'i'
+                        ? ['payment_amount' => self::cumulative($paidAmount, $payload)] + $statusAttributes + $paidAttributes
+                        : $statusAttributes + $paidAttributes,
                     'partial' => $statusAttributes + ['payment_amount' => self::cumulative($paidAmount, $payload)],
                     default => $statusAttributes,
                 };

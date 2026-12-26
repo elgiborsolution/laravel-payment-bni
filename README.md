@@ -460,7 +460,7 @@ Callback routes use `bni.routes.middleware` (default `['api']`).
   | `o` (open) | any amount > 0 |
   | `m` / `n` (minimum / open minimum) | paid >= `trx_amount` |
   | `x` (open maximum) | 0 < paid <= `trx_amount` |
-  | `i` (installment) | `cumulative_payment_amount` >= `trx_amount`; smaller payments are recorded in `payment_amount` but the bill stays unpaid |
+  | `i` (installment) | `cumulative_payment_amount` >= `trx_amount`; smaller payments are recorded in `payment_amount` but the bill stays unpaid. `payment_amount` always holds the cumulative total (also once paid, since 2.2.0) |
 
   Source: BNI eCollection Technical Specification v3.0.3, section 3.6 `billing_type` and Appendix A
   ("Fixed payment: ... exactly the same amount", "Minimum payment: ... greater than or equal",
@@ -491,10 +491,15 @@ Callback routes use `bni.routes.middleware` (default `['api']`).
 ],
 ```
 
+## ⬆️ Upgrading to 2.2
+
+- Installment (`billing_type` `i`) bills: once paid, `payment_amount` now holds the cumulative total instead of only the
+  last instalment. If a listener added instalments itself on top of `payment_amount`, read `payment_amount` directly.
+
 ## ⬆️ Upgrading to 2.1
 
 Publish the new index migration, then migrate (`migrate` alone does nothing: migrations are publish-only; 2.1.0's tag
-missed this file, fixed in 2.1.1):
+missed this file, fixed in 2.2.0):
 
 ```bash
 php artisan vendor:publish --tag=bni-migrations

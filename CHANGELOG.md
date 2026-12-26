@@ -2,9 +2,13 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [2.1.1] - 2026-12-26
+## [2.2.0] - 2026-12-26
 
 ### Fixed
+- **Behaviour change:** installment bills (`billing_type` `i`) now keep the cumulative paid amount in
+  `bni_billings.payment_amount` when the final payment marks them paid. Previously the final callback (or reconcile /
+  `queryPayment`) overwrote it with only the last instalment, so listeners reading `$event->billing->payment_amount`
+  understated the payment. Other billing types are unchanged.
 - `--tag=bni-migrations` did not publish the 2.1.0 `qris_reference_no` index migration. The tag now publishes the whole
   `database/migrations` directory, so every package migration is covered (test added).
 - 2.1.0 upgrade note: migrations are publish-only, so `php artisan migrate` alone does nothing. Run
@@ -17,7 +21,7 @@ All notable changes to this project are documented here. Format: [Keep a Changel
 ## [2.1.0] - 2026-12-26
 
 ### Added
-- Migration adding an index on `bni_billings.qris_reference_no` (QRIS notify / payment lookups no longer scan the table). Run `php artisan vendor:publish --tag=bni-migrations` then `php artisan migrate` (see 2.1.1: the tag missed this file in 2.1.0).
+- Migration adding an index on `bni_billings.qris_reference_no` (QRIS notify / payment lookups no longer scan the table). Run `php artisan vendor:publish --tag=bni-migrations` then `php artisan migrate` (see 2.2.0: the tag missed this file in 2.1.0).
 - `BniException` base exception (extends `RuntimeException`) and `BniConfigException` for missing/invalid keys or credentials.
 
 ### Changed
