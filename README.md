@@ -448,6 +448,11 @@ Machine-readable spec: [`docs/openapi.json`](docs/openapi.json) (OpenAPI 3.1, ge
 The package exposes no admin/app-facing HTTP routes (create VA / QRIS is done in PHP via the clients), so it defines no permissions.
 Callback routes use `bni.routes.middleware` (default `['api']`).
 
+**Multi-tenancy:** only the `{tenantId}` routes (SNAP B2B token and QRIS `qr-mpm-notify`) initialize the tenant
+(stancl/tenancy, `config('tenancy.tenant_model')`) and use the tenant connection. `/bni/va/callback`,
+`/bni/va/payment-notification`, `/bni/qris/callback` and `php artisan bni:reconcile` run on the central/default
+connection only, so VA bills must be stored there.
+
 ### Guarantees
 
 - Every callback is authenticated **before** any DB write or event; invalid requests get the provider's error format (`{"status":"999"}` for VA, SNAP `responseCode` for QRIS).
@@ -516,7 +521,7 @@ php artisan migrate
    php artisan vendor:publish --tag=bni-migrations
    php artisan migrate
    ```
-   Multi-tenant apps with per-tenant databases (e.g. stancl/tenancy) must run the new migrations in **every tenant database** (`php artisan tenants:migrate`), since callbacks and tokens are written to the tenant connection.
+   Multi-tenant apps with per-tenant databases (e.g. stancl/tenancy) must run the new migrations in **every tenant database** (`php artisan tenants:migrate`), since the tenant-aware QRIS routes (`/api/bni/{tenantId}/...`) write tokens and callbacks to the tenant connection. VA callbacks and `bni:reconcile` use the central connection only.
 3. Configure VA notification secrets: set `BNI_VA_SECRET` (with `BNI_CLIENT_ID`) or `bni.va_callback`. **Without it every VA notification is rejected.**
 4. `bni.callback` no longer ships a sample client; define your SNAP clients explicitly.
 5. QRIS notifications with an invalid signature, stale `X-TIMESTAMP` or invalid body are now rejected (previously accepted with HTTP 200).

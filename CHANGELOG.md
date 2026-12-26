@@ -2,6 +2,13 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [2.3.1] - 2026-12-26
+
+### Documentation
+- README / AGENTS.md: only the `{tenantId}` QRIS routes (SNAP B2B token, `qr-mpm-notify`) are tenant-aware;
+  `/bni/va/callback`, `/bni/va/payment-notification`, `/bni/qris/callback` and `bni:reconcile` run on the
+  central/default connection only, so VA bills must live there.
+
 ## [2.3.0] - 2026-12-26
 
 ### Added
