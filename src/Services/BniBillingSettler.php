@@ -2,6 +2,8 @@
 
 namespace ESolution\BNIPayment\Services;
 
+use ElgiborSolution\Support\Payments\Amount;
+use ElgiborSolution\Support\Tenancy\TenantResolver;
 use ESolution\BNIPayment\Events\BniBillingPaid;
 use ESolution\BNIPayment\Events\BniPaymentMismatch;
 use ESolution\BNIPayment\Models\BniBilling;
@@ -32,6 +34,9 @@ final class BniBillingSettler
         array $payload = [],
         $tenantId = null,
     ): string {
+        // Callers without a route tenant (queryPayment, reconcile) settle for the current tenant, so the idempotency key stays per tenant.
+        $tenantId ??= app(TenantResolver::class)->current();
+
         return DB::transaction(function () use ($billing, $channel, $paidAmount, $success, $statusAttributes, $paidAttributes, $payload, $tenantId) {
             /** @var BniBilling|null $bill */
             $bill = $billing->lockForUpdate()->first();
@@ -58,7 +63,9 @@ final class BniBillingSettler
             }
 
             if ($outcome === 'paid') {
-                DB::afterCommit(fn () => event(new BniBillingPaid($bill, $tenantId)));
+                // Built now so the snapshot is the settled row (amounts were checked by amountOutcome()).
+                $paid = new BniBillingPaid($bill, $tenantId, $channel, $payload);
+                DB::afterCommit(fn () => event($paid));
             } elseif ($outcome === 'mismatch') {
                 Log::warning('[BNI Payment] amount mismatch, bill not marked paid', [
                     'channel' => $channel,
@@ -96,6 +103,11 @@ final class BniBillingSettler
             $type = 'o';
         }
 
+        // PaymentReceived carries at most two decimals (Amount::normalize); a finer amount is never a valid payment.
+        if (! self::normalizable($paidAmount) || ($type === 'i' && ! self::normalizable(self::cumulative($paidAmount, $payload)))) {
+            return 'mismatch';
+        }
+
         $ok = match ($type) {
             'o' => $positive,
             'm', 'n' => $vsBill !== null && $vsBill >= 0,
@@ -115,6 +127,17 @@ final class BniBillingSettler
         }
 
         return $ok ? 'paid' : 'mismatch';
+    }
+
+    private static function normalizable(string $amount): bool
+    {
+        try {
+            Amount::normalize($amount);
+
+            return true;
+        } catch (\InvalidArgumentException) {
+            return false;
+        }
     }
 
     private static function cumulative(string $paidAmount, array $payload): string

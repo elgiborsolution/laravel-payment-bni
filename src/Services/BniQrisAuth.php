@@ -6,6 +6,7 @@ use ESolution\BNIPayment\Exceptions\BniApiException;
 use ESolution\BNIPayment\Exceptions\BniConfigException;
 
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
 
 class BniQrisAuth
@@ -95,12 +96,16 @@ class BniQrisAuth
             : ($snapConfig['base_url'] ?? '');
 
         $url = rtrim($baseUrl, '/') . '/' . $version . $path;
-        $response = Http::withHeaders($headers)
-            ->timeout($snapConfig['timeout'] ?? config('bni.timeout'))
-            // ->withOptions(['verify' => $snapConfig['verify_ssl'] ?? config('bni.verify_ssl')])
-            ->post($url, [
-                'grantType' => 'client_credentials',
-            ]);
+        try {
+            $response = Http::withHeaders($headers)
+                ->timeout($snapConfig['timeout'] ?? config('bni.timeout'))
+                // ->withOptions(['verify' => $snapConfig['verify_ssl'] ?? config('bni.verify_ssl')])
+                ->post($url, [
+                    'grantType' => 'client_credentials',
+                ]);
+        } catch (ConnectionException $e) {
+            throw BniApiException::connection($e, ['channel' => 'qris', 'endpoint' => $path]);
+        }
 
         $json = $response->json() ?? [];
 

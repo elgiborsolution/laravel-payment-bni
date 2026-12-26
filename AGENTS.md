@@ -6,13 +6,13 @@ Laravel package for BNI eCollection Virtual Account (BniEnc) and BNI QRIS SNAP B
 
 ```bash
 composer require elgibor-solution/laravel-payment-bni
-php artisan vendor:publish --tag=bni-config        # config/bni.php
-php artisan vendor:publish --tag=bni-migrations    # REQUIRED: migrations are publish-only
+php artisan bni:install   # publishes bni-config + bni-migrations (REQUIRED: migrations are publish-only); --force overwrites
 php artisan migrate
 ```
 
 - Migrations are **publish-only** (the provider does not auto-load them): run `vendor:publish --tag=bni-migrations` then `migrate`, again after every upgrade that adds a migration. Multi-tenant apps (stancl/tenancy) also run them in every tenant DB (`tenants:migrate`) for the tenant-aware QRIS routes; VA tables are used on the central DB (see Tenancy scope).
-- Routes and the `bni:reconcile` command are registered automatically.
+- Requires PHP ^8.3, Laravel 12/13, `elgibor-solution/laravel-support` ^1.1.
+- Routes and the `bni:reconcile` / `bni:install` commands are registered automatically.
 - Required env: VA `BNI_CLIENT_ID`, `BNI_VA_SECRET` (without it every VA notification is rejected), `BNI_VA_PREFIX`; QRIS `BNI_SNAP_CLIENT_ID`, `BNI_SNAP_CLIENT_SECRET`, `BNI_SNAP_PARTNER_ID`, `BNI_SNAP_PRIVATE_KEY_PATH`, `BNI_QRIS_MERCHANT_ID`, `BNI_QRIS_TERMINAL_ID`; inbound SNAP clients in `bni.callback`.
 
 ## Public API
@@ -24,15 +24,15 @@ php artisan migrate
 - `ESolution\BNIPayment\Clients\BniQrisClient` (`new BniQrisClient(array $config = [])`):
   - `generateQr(array $payload): array` — dynamic QR MPM; upserts `BniBilling` (`trx_id` = `partnerReferenceNo`, `qris_reference_no` = BNI `referenceNo`).
   - `queryPayment(string|array $payloadOrReferenceNo, $serviceCode = 51): array` — query status; settles the bill through `BniBillingSettler`.
-  - `createDynamic()` / `inquiryStatus()` — deprecated aliases.
 - `ESolution\BNIPayment\Services\BniSnapAuth::getAccessToken(bool $forceRefresh = false): string`, `buildRequestSignature(...)`, `signWithPrivateKey(string): string`.
 - `ESolution\BNIPayment\Services\BniEnc::encrypt(array $data, $cid, $secret)` / `decrypt($str, $cid, $secret)` — BNI eCollection payload cipher.
 - `ESolution\BNIPayment\Services\BniBillingSettler::apply(...)` — the only code path that marks a bill paid (row lock, status + amount rule, events after commit).
 - Models: `BniBilling` (`bni_billings`, unique `trx_id`), `BniCallbackLog` (`bni_callback_logs`, unique `external_id`), `BniPaymentLog` (`bni_payment_logs`, audit).
 - Command: `php artisan bni:reconcile {--limit=100}` — inquires unpaid bills, settles paid ones, fires `BniBillingExpired`. Auto-scheduled on `bni.schedule.cron` with `onOneServer()` when `bni.schedule.enabled`.
-- Exceptions: `BniException` (base, `RuntimeException`), `BniApiException` (`bniCode`, `response`), `BniConfigException`.
+- Exceptions (all extend `BniException`, a `RuntimeException`): `BniApiException` (every outbound failure incl. connection errors/timeouts = `bniCode` `CONNECTION_ERROR`; `bniCode`, `response`, `context`), `BniValidationException` (input/config; `BniConfigException` extends it), `BniBillingNotFoundException` (`queryPayment('<trx_id>')` of an unknown bill). `src/Testing` throws `LogicException`/`InvalidArgumentException`.
+- Command: `php artisan bni:install {--force}` — publishes `bni-config` + `bni-migrations`, prints next steps.
 
-### Routes (all provider callbacks: public, authenticated in the controller, middleware `bni.routes.middleware` = `['api']`)
+### Routes (all provider callbacks via `PackageRoutes::webhooks()`: public, authenticated in the controller, middleware `bni.routes.webhook_middleware` = `['api']`; `bni.routes.enabled=false` registers none; bodies are BNI formats, never the envelope)
 
 | Method | Path | Ability | Purpose |
 |---|---|---|---|
@@ -60,11 +60,11 @@ bills are not settled by these routes or by the reconcile command.
 | `hostname`, `hostname_staging`, `port`, `origin` | eCollection (VA) host |
 | `client_id`, `secret`, `prefix` | VA credentials (used by `bni:reconcile`) |
 | `timeout`, `verify_ssl`, `oauth_timeout_minutes` | Outbound HTTP / issued-token lifetime |
-| `routes` | `prefix`, `middleware` (callbacks), `mock` (dev-only mock routes) |
+| `routes` | `enabled`, `prefix` (callbacks; SNAP tenant routes always under `api/`), `webhook_middleware`, `mock` (dev-only mock routes) |
 | `callback_timestamp_tolerance` | Max `X-TIMESTAMP` skew in seconds (default 300) |
 | `va_callback` | `client_id => secret` for decrypting VA notifications; unknown clients rejected |
 | `snap` | QRIS SNAP base URLs, `timeout` for SNAP calls, version, client id/key/secret, partner id, key paths, `signature_type` (1 HMAC+token, 2 RSA) |
-| `qris` | `merchant_id`, `terminal_id` (filled into QR requests), `path_access_token` (token path). `path_generate_qr` / `path_query_payment` are **not read**: `BniQrisClient` hardcodes `/qr/qr-mpm-generate` and `/qr/qr-mpm-query` |
+| `qris` | `merchant_id`, `terminal_id` (filled into QR requests), `path_access_token` (token path). `BniQrisClient` hardcodes `/qr/qr-mpm-generate` and `/qr/qr-mpm-query` (`path_generate_qr`/`path_query_payment` removed in 3.0; customized values throw `LegacyConfigException`) |
 | `schedule` | `enabled`, `cron` for `bni:reconcile` |
 | `logging` | `enabled`: controller request/response logs (masked) |
 | `callback` | Inbound SNAP clients keyed by `X-CLIENT-KEY` (`client_secret`, `public_key_path`, `signature_type`) |
@@ -77,12 +77,12 @@ None. All routes are provider callbacks authenticated by signature/encryption; t
 
 | Event | When | Payload |
 |---|---|---|
-| `BniPaymentReceived` | New (non-duplicate) verified VA notification, after commit | `array $payload` (decrypted VA data: `trx_id`, `payment_amount`, `payment_ntb`, `cumulative_payment_amount`, `datetime_payment`, ...), `int $apiCallId` (`bni_payment_logs.id`) |
-| `BniBillingPaid` | Bill marked paid (callback, reconcile or `queryPayment`), once, after commit | `BniBilling $billing`, `$tenantId` (null unless tenant route) |
+| `BniVaNotificationReceived` (was `BniPaymentReceived` < 3.0) | New (non-duplicate) verified VA notification, after commit | `array $payload` (decrypted VA data: `trx_id`, `payment_amount`, `payment_ntb`, `cumulative_payment_amount`, `datetime_payment`, ...), `int $apiCallId` (`bni_payment_logs.id`) |
+| `BniBillingPaid` implements `ElgiborSolution\Support\Payments\PaymentReceived` | Bill marked paid (callback, reconcile or `queryPayment`), once, after commit | Snapshot getters: `provider()` `bni`, `channel()` `va`/`qris`, `reference()` = `trx_id`, `amount()` (`Amount::normalize`, cumulative for `i`), `currency()` (payload, else IDR), `paidAt()` (`paid_at`), `tenant()` (null for none/`''`/`default`), `verified()` true, `raw()`, `idempotencyKey()`; plus `BniBilling $billing`, `$tenantId` (compat) |
 | `BniPaymentMismatch` | Success status but amount fails the `billing_type` rule; bill stays unpaid | `BniBilling $billing`, `string $paidAmount`, `array $payload`, `$tenantId` |
 | `BniBillingExpired` | `bni:reconcile` sees an expired bill | `BniBilling $billing` |
 
-**The paid event is `BniBillingPaid`.** Listen to it (not `BniPaymentReceived`) to mark your invoice paid.
+**The paid event is `BniBillingPaid`** (or `PaymentReceived` for every bank). Listen to it (not `BniVaNotificationReceived`) to mark your invoice paid. Laravel matches listeners by class/interface: string or wildcard listeners never fire.
 
 ### Callback behaviour
 
@@ -93,7 +93,7 @@ None. All routes are provider callbacks authenticated by signature/encryption; t
 
 ### Accounting journals (app responsibility)
 
-There is no payment-to-accounting bridge package (company decision). Apps write their own journals in a listener on `BniBillingPaid`, keyed on the payment request id `$event->billing->trx_id` (e.g. unique journal reference), so a replay or a second settle path can never post twice. Use `$event->billing->payment_amount` (decimal string) with bcmath: it is the amount paid on the bill, i.e. the cumulative total for installment (`i`) bills (`cumulative_payment_amount`), the single payment otherwise.
+There is no payment-to-accounting bridge package (company decision). Apps write their own journals in a (queued) listener on `PaymentReceived`, keyed on `$payment->idempotencyKey()` (unique journal key), so a replay or a second settle path can never post twice. Use `$payment->amount()` (decimal string, two decimals) with bcmath: it is the amount paid on the bill, i.e. the cumulative total for installment (`i`) bills, the single payment otherwise.
 
 ## Testing in apps
 
@@ -131,6 +131,8 @@ No model factories: create bills through the faked clients (`createVa`, `generat
 - Idempotency via unique `bni_callback_logs.external_id`; repeat = no-op success.
 - Installment (`i`) bills store the running total in `payment_amount` on partial and on paid settles.
 - Bills become paid only via `BniBillingSettler` (row lock, status + amount rule, `BniBillingPaid` once after commit).
+- PaymentReceived: fired once per first-time settlement, after commit; getters are plain values captured at settle time (never re-read `$billing`); `amount()` via `Amount::normalize()`; `idempotencyKey()` format `bni:{channel}:{tenant}:{trx_id}` is frozen (apps store it).
+- Callback responses stay BNI formats (`webhooks()` routes) in both envelope modes (golden test `tests/LegacyResponsesTest.php`).
 - Money: decimal strings + bcmath, never float. Inquiry responses never overwrite stored `trx_amount`.
 - BniEnc ciphertext is never logged or stored next to plaintext. Secrets/tokens masked in logs; issued tokens stored as SHA-256.
 - Outbound calls are never retried. VA (eCollection) uses `bni.timeout`; QRIS/SNAP calls and the SNAP token use `bni.snap.timeout` (falls back to `bni.timeout`).
@@ -139,8 +141,8 @@ No model factories: create bills through the faked clients (`createVa`, `generat
 
 ## Working on this repo
 
-- `composer install`, then `composer test` (PHPUnit + Orchestra Testbench, sqlite in-memory), `composer validate --strict`, `composer audit`.
-- Tests in `tests/` (`TestingFakeTest` covers `src/Testing`, `CallbackSecurityTest`, `AmountMatchTest`, `InquirySettlementTest`, `OutboundClientTest`, `MigrationTest`).
-- CI (`.github/workflows/ci.yml`): PHP 8.3 / Laravel 12 and PHP 8.4 / Laravel 13.
-- Versioning: SemVer, tags without prefix (e.g. `2.1.0`). Every change gets a `CHANGELOG.md` entry. Breaking change = next major + README "Upgrading".
+- `composer install`, then `composer test` (PHPUnit + Orchestra Testbench, sqlite in-memory), `composer validate --strict`, `composer audit`, `composer analyse` (PHPStan level 5 + `phpstan-baseline.neon`; fix new findings, don't baseline them), `vendor/bin/esol-lint readme README.md`, `vendor/bin/esol-lint money src/Services src/Clients src/Models src/Events`.
+- Tests in `tests/` (`TestingFakeTest` covers `src/Testing`, `CallbackSecurityTest`, `AmountMatchTest`, `InquirySettlementTest`, `OutboundClientTest`, `MigrationTest`, `PaymentReceivedTest`, `LegacyResponsesTest` (golden callback bodies, `tests/Fixtures/legacy`), `UpgradeTest`).
+- CI (`.github/workflows/ci.yml`): PHP 8.3/8.4 × Laravel 12/13; OpenAPI check, PHPStan and both lints in the 8.4/13 cell.
+- Versioning: SemVer, tags without prefix (e.g. `2.1.0`). Every change gets a `CHANGELOG.md` entry. Breaking change = next major + `UPGRADE.md` section.
 - `composer openapi` regenerates `docs/openapi.json` (dedoc/scramble via Testbench, `tools/openapi.php`); `composer openapi:check` fails if it is stale (CI, PHP 8.4/Laravel 13 cell). Rerun after changing routes, controllers, validation rules or models.

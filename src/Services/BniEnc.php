@@ -51,7 +51,7 @@ class BniEnc
 
 	private static function doubleDecrypt($string, $cid, $secret)
 	{
-		$result = base64_decode(strtr(str_pad($string, ceil(strlen($string) / 4) * 4, '=', STR_PAD_RIGHT), '-_', '+/'));
+		$result = base64_decode(strtr(str_pad($string, ceil(strlen($string) / 4) * 4, '=', STR_PAD_RIGHT), '-_', '+/')); // money-lint: ignore base64 padding length, not money
 		$result = self::dec($result, $cid);
 		$result = self::dec($result, $secret);
 		return $result;

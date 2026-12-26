@@ -2,6 +2,7 @@
 
 namespace ESolution\BNIPayment\Tests;
 
+use ElgiborSolution\Support\Tenancy\TenantResolver;
 use ESolution\BNIPayment\Clients\BniQrisClient;
 use ESolution\BNIPayment\Events\BniBillingPaid;
 use ESolution\BNIPayment\Events\BniPaymentMismatch;
@@ -139,5 +140,26 @@ class InquirySettlementTest extends TestCase
 
         $this->assertNotNull(BniBilling::first()->paid_at);
         Event::assertDispatchedTimes(BniBillingPaid::class, 1);
+    }
+
+    public function test_query_keys_the_payment_by_the_current_tenant(): void
+    {
+        Event::fake([BniBillingPaid::class]);
+        BniBilling::create(['trx_id' => 'INV-1', 'trx_amount' => '15000.00', 'qris_reference_no' => 'REF-1', 'billing_type' => 'qris']);
+
+        app(TenantResolver::class)->runAs('t1', fn () => $this->queryPayment('00', '15000.00'));
+
+        Event::assertDispatched(BniBillingPaid::class, fn (BniBillingPaid $e) => $e->idempotencyKey() === 'bni:qris:t1:INV-1');
+    }
+
+    public function test_reconcile_keys_the_payment_by_the_current_tenant(): void
+    {
+        Event::fake([BniBillingPaid::class]);
+        BniBilling::create(['trx_id' => 'VA-1', 'trx_amount' => '150000', 'billing_type' => 'c']);
+        $this->fakeVaInquiry('150000');
+
+        app(TenantResolver::class)->runAs('t2', fn () => app(Reconciler::class)->reconcile(100, self::VA_CLIENT, '', self::VA_SECRET));
+
+        Event::assertDispatched(BniBillingPaid::class, fn (BniBillingPaid $e) => $e->idempotencyKey() === 'bni:va:t2:VA-1');
     }
 }

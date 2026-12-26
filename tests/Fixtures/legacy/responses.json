@@ -1,0 +1,46 @@
+{
+    "va_paid": {
+        "status": 200,
+        "body": "{\"status\":\"000\"}"
+    },
+    "va_redelivery": {
+        "status": 200,
+        "body": "{\"status\":\"000\"}"
+    },
+    "va_legacy_route": {
+        "status": 200,
+        "body": "{\"status\":\"000\"}"
+    },
+    "va_decrypt_failed": {
+        "status": 401,
+        "body": "{\"status\":\"999\",\"message\":\"Invalid client_id, secret key or timestamp\"}"
+    },
+    "va_invalid_payload": {
+        "status": 400,
+        "body": "{\"status\":\"999\",\"message\":\"Invalid payload\"}"
+    },
+    "qris_token": {
+        "status": 200,
+        "body": "{\"responseCode\":\"2007300\",\"responseMessage\":\"Successful\",\"accessToken\":\"<token>\",\"tokenType\":\"BearerToken\",\"expiresIn\":900}"
+    },
+    "qris_token_bad_signature": {
+        "status": 401,
+        "body": "{\"responseCode\":\"4017300\",\"responseMessage\":\"Unauthorized. [Invalid X-SIGNATURE]\"}"
+    },
+    "qris_paid": {
+        "status": 200,
+        "body": "{\"responseCode\":\"2005200\",\"responseMessage\":\"Request has been processed successfully\"}"
+    },
+    "qris_redelivery": {
+        "status": 200,
+        "body": "{\"responseCode\":\"2005200\",\"responseMessage\":\"Request has been processed successfully\"}"
+    },
+    "qris_invalid_token": {
+        "status": 401,
+        "body": "{\"responseCode\":\"4015201\",\"responseMessage\":\"Unauthorized. [Invalid Token (B2B)]\"}"
+    },
+    "qris_invalid_payload": {
+        "status": 400,
+        "body": "{\"responseCode\":\"4005201\",\"responseMessage\":\"Invalid Field Format\"}"
+    }
+}

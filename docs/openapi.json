@@ -2,7 +2,7 @@
     "info": {
         "description": "Laravel package for BNI eCollection (VA) & QRIS with auditing, granular errors, tests & OpenAPI spec.",
         "title": "elgibor-solution/laravel-payment-bni",
-        "version": "2.x"
+        "version": "3.x"
     },
     "openapi": "3.1.2",
     "paths": {

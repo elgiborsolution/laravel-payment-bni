@@ -1,6 +1,6 @@
 # elgibor-solution/laravel-payment-bni
 
-> Laravel 12/13 package (PHP 8.2+) for BNI eCollection Virtual Account (BniEnc) and BNI QRIS SNAP BI (MPM). Outbound clients create VA / dynamic QR and query status; public callback routes verify BNI encryption or SNAP signatures, dedupe on a unique callback id, check the amount with bcmath against the stored bill, and fire `BniBillingPaid` once. Includes a `bni_billings` mirror and a `bni:reconcile` command.
+> Laravel 12/13 package (PHP 8.3+) for BNI eCollection Virtual Account (BniEnc) and BNI QRIS SNAP BI (MPM). Outbound clients create VA / dynamic QR and query status; public callback routes verify BNI encryption or SNAP signatures, dedupe on a unique callback id, check the amount with bcmath against the stored bill, and fire `BniBillingPaid` (implements laravel-support `PaymentReceived`) once. Includes a `bni_billings` mirror and a `bni:reconcile` command.
 
 - Migrations are publish-only: `php artisan vendor:publish --tag=bni-migrations` then `php artisan migrate`.
 - No permissions: all routes are provider callbacks.
@@ -12,6 +12,7 @@
 - [README](https://github.com/elgiborsolution/laravel-payment-bni/blob/main/README.md): install, config, VA / QRIS usage, security, upgrading
 - [AGENTS.md](https://github.com/elgiborsolution/laravel-payment-bni/blob/main/AGENTS.md): API, routes, events, callback rules, invariants
 - [CHANGELOG](https://github.com/elgiborsolution/laravel-payment-bni/blob/main/CHANGELOG.md)
+- [UPGRADE.md](https://github.com/elgiborsolution/laravel-payment-bni/blob/main/UPGRADE.md): upgrade steps per version
 - [Config](https://github.com/elgiborsolution/laravel-payment-bni/blob/main/config/bni.php)
 - [Routes](https://github.com/elgiborsolution/laravel-payment-bni/blob/main/routes/api.php)
 - [OpenAPI](https://github.com/elgiborsolution/laravel-payment-bni/blob/main/docs/openapi.json): OpenAPI 3.1 spec of every route with request/response schemas and signature headers (`x-signature-header`); no route requires a permission

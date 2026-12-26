@@ -2,6 +2,7 @@
 
 namespace ESolution\BNIPayment\Clients;
 
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use ESolution\BNIPayment\Models\BniPaymentLog;
@@ -106,20 +107,24 @@ abstract class BaseClient
 
         $encPayload = BniEnc::encrypt($payload, $clientId, $secret);
 
-        $response = Http::withHeaders($this->headers())
-            ->timeout(config('bni.timeout'))
-            ->withOptions(['verify' => config('bni.verify_ssl')])
-            ->send(
-                $method,
-                $url,
-                [
-                    'json' => [
-                        'client_id' => $clientId,
-                        'prefix' => $prefix,
-                        'data' => $encPayload
+        try {
+            $response = Http::withHeaders($this->headers())
+                ->timeout(config('bni.timeout'))
+                ->withOptions(['verify' => config('bni.verify_ssl')])
+                ->send(
+                    $method,
+                    $url,
+                    [
+                        'json' => [
+                            'client_id' => $clientId,
+                            'prefix' => $prefix,
+                            'data' => $encPayload
+                        ]
                     ]
-                ]
-            );
+                );
+        } catch (ConnectionException $e) {
+            throw BniApiException::connection($e, ['channel' => $this->channel, 'endpoint' => $path, 'correlation_id' => $correlationId]);
+        }
 
         $body = [];
         try {
@@ -239,12 +244,16 @@ abstract class BaseClient
         }
 
         // kirim request ke SNAP
-        $response = Http::withHeaders($headers)
-            ->timeout($snapConfig['timeout'] ?? config('bni.timeout'))
-            ->withOptions(['verify' => $snapConfig['verify_ssl'] ?? config('bni.verify_ssl')])
-            // send exactly the minified body that was signed
-            ->when(! empty($payload), fn ($r) => $r->withBody(json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), 'application/json'))
-            ->send($method, $url);
+        try {
+            $response = Http::withHeaders($headers)
+                ->timeout($snapConfig['timeout'] ?? config('bni.timeout'))
+                ->withOptions(['verify' => $snapConfig['verify_ssl'] ?? config('bni.verify_ssl')])
+                // send exactly the minified body that was signed
+                ->when(! empty($payload), fn ($r) => $r->withBody(json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), 'application/json'))
+                ->send($method, $url);
+        } catch (ConnectionException $e) {
+            throw BniApiException::connection($e, ['channel' => $this->channel, 'endpoint' => $path, 'correlation_id' => $correlationId]);
+        }
 
         $body = [];
         try {
@@ -362,12 +371,16 @@ abstract class BaseClient
 
             // dd($headers);
         // kirim request ke SNAP
-        $response = Http::withHeaders($headers)
-            ->timeout($snapConfig['timeout'] ?? (config('bni.timeout')??30))
-            // ->withOptions(['verify' => $snapConfig['verify_ssl'] ?? config('bni.verify_ssl')])
-            // send exactly the minified body that was signed
-            ->when(! empty($payload), fn ($r) => $r->withBody(json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), 'application/json'))
-            ->send($method, $url);
+        try {
+            $response = Http::withHeaders($headers)
+                ->timeout($snapConfig['timeout'] ?? (config('bni.timeout')??30))
+                // ->withOptions(['verify' => $snapConfig['verify_ssl'] ?? config('bni.verify_ssl')])
+                // send exactly the minified body that was signed
+                ->when(! empty($payload), fn ($r) => $r->withBody(json_encode($payload, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE), 'application/json'))
+                ->send($method, $url);
+        } catch (ConnectionException $e) {
+            throw BniApiException::connection($e, ['channel' => $this->channel, 'endpoint' => $path, 'correlation_id' => $correlationId]);
+        }
 
         $body = [];
         try {

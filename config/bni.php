@@ -14,9 +14,13 @@ return [
     'oauth_timeout_minutes' => (int) env('BNI_OAUTH_TIMEOUT', 15),
 
     'routes' => [
+        // false: the package registers no routes (callbacks, SNAP tenant routes, mock routes).
+        'enabled' => true,
+        // Prefix of the eCollection/QRIS callback routes. The SNAP tenant routes always live under `api/`
+        // (that URL is registered at BNI).
         'prefix' => env('BNI_ROUTE_PREFIX', ''),
-        // Middleware for the provider callback routes (they stay public; signatures are verified in the controller).
-        'middleware' => ['api'],
+        // Middleware for every provider callback route (they stay public; signatures are verified in the controller).
+        'webhook_middleware' => ['api'],
         // Canned mock endpoints for local development. Never enable in production.
         'mock' => (bool) env('BNI_MOCK_ROUTES', false),
     ],
@@ -55,9 +59,6 @@ return [
         'merchant_id' => env('BNI_QRIS_MERCHANT_ID', ''),
         'terminal_id' => env('BNI_QRIS_TERMINAL_ID', ''),
         'path_access_token'  => env('BNI_QRIS_PATH_ACCESS_TOKEN', '/access-token/b2b'),
-        'path_generate_qr'   => env('BNI_QRIS_PATH_GENERATE_QR', '/v1.0/debit/payment-qr/qr-mpm'),
-        'path_query_payment' => env('BNI_QRIS_PATH_QUERY_PAYMENT', '/v1.0/debit/payment-qr/qr-mpm/status'),
-
     ],
 
     'schedule' => [
