@@ -15,7 +15,9 @@ See [UPGRADE.md](UPGRADE.md#from-2x-to-30) for every change with a diff.
 - `BniPaymentReceived` renamed `BniVaNotificationReceived`.
 - `BniBillingPaid` implements laravel-support `PaymentReceived` with plain values captured at settle time
   (`provider`, `channel`, `reference`, `amount`, `currency`, `paidAt`, `tenant`, `verified`, `raw`,
-  `idempotencyKey`); built inside the settle transaction (an invalid amount rolls back instead of firing).
+  `idempotencyKey`), built inside the settle transaction.
+- A paid amount with a non-zero digit past two decimals is a mismatch (`BniPaymentMismatch`, bill stays unpaid) in
+  callbacks, `bni:reconcile` and `queryPayment()`.
   `$billing`/`$tenantId` kept.
 - Outbound connection errors/timeouts throw `BniApiException` (`bniCode` `CONNECTION_ERROR`) instead of
   `ConnectionException`; `queryPayment()` of an unknown bill throws `BniBillingNotFoundException` instead of

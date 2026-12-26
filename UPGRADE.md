@@ -65,9 +65,14 @@ listeners) and one listener for every bank:
 +});
 ```
 
-The constructor gained optional `?string $channel = null, array $payload = []` (the settler passes both), and the event
-is built inside the settling transaction: an amount `Amount::normalize()` rejects rolls the settle back instead of
-firing. `tenant()` is null for `''`/`'default'`.
+The constructor gained optional `?string $channel = null, array $payload = []` (the settler passes both) and the event
+is built inside the settling transaction. `tenant()` is null for `''`/`'default'`.
+
+### Settlement
+
+A paid amount with a non-zero digit past two decimals (e.g. `100.555`; for installment bills also the cumulative
+total) is now a mismatch (`BniPaymentMismatch`, bill stays unpaid) instead of being compared at full precision:
+`PaymentReceived` amounts never carry more than two decimals.
 
 ### Exceptions
 

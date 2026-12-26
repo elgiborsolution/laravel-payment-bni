@@ -105,4 +105,16 @@ class PaymentReceivedTest extends TestCase
         Event::assertDispatchedTimes(BniVaNotificationReceived::class, 1);
         $this->assertFalse(class_exists('ESolution\\BNIPayment\\Events\\BniPaymentReceived'));
     }
+
+    public function test_amount_with_more_than_two_decimals_is_a_mismatch_not_a_crash(): void
+    {
+        Event::fake([BniBillingPaid::class, \ESolution\BNIPayment\Events\BniPaymentMismatch::class]);
+        $bill = BniBilling::create(['trx_id' => 'VA-O', 'trx_amount' => '0', 'billing_type' => 'o']);
+
+        BniCallback::vaPaid($bill, ['payment_amount' => '100.555', 'cumulative_payment_amount' => '100.555'])->send($this)->assertOk();
+
+        $this->assertNull($bill->fresh()->paid_at);
+        Event::assertNotDispatched(BniBillingPaid::class);
+        Event::assertDispatched(\ESolution\BNIPayment\Events\BniPaymentMismatch::class);
+    }
 }

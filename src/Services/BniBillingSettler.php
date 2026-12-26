@@ -2,6 +2,7 @@
 
 namespace ESolution\BNIPayment\Services;
 
+use ElgiborSolution\Support\Payments\Amount;
 use ESolution\BNIPayment\Events\BniBillingPaid;
 use ESolution\BNIPayment\Events\BniPaymentMismatch;
 use ESolution\BNIPayment\Models\BniBilling;
@@ -58,7 +59,7 @@ final class BniBillingSettler
             }
 
             if ($outcome === 'paid') {
-                // Built now so the snapshot is the settled row; an invalid amount rolls the settle back.
+                // Built now so the snapshot is the settled row (amounts were checked by amountOutcome()).
                 $paid = new BniBillingPaid($bill, $tenantId, $channel, $payload);
                 DB::afterCommit(fn () => event($paid));
             } elseif ($outcome === 'mismatch') {
@@ -98,6 +99,11 @@ final class BniBillingSettler
             $type = 'o';
         }
 
+        // PaymentReceived carries at most two decimals (Amount::normalize); a finer amount is never a valid payment.
+        if (! self::normalizable($paidAmount) || ($type === 'i' && ! self::normalizable(self::cumulative($paidAmount, $payload)))) {
+            return 'mismatch';
+        }
+
         $ok = match ($type) {
             'o' => $positive,
             'm', 'n' => $vsBill !== null && $vsBill >= 0,
@@ -117,6 +123,17 @@ final class BniBillingSettler
         }
 
         return $ok ? 'paid' : 'mismatch';
+    }
+
+    private static function normalizable(string $amount): bool
+    {
+        try {
+            Amount::normalize($amount);
+
+            return true;
+        } catch (\InvalidArgumentException) {
+            return false;
+        }
     }
 
     private static function cumulative(string $paidAmount, array $payload): string
