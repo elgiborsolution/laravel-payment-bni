@@ -97,19 +97,33 @@ There is no payment-to-accounting bridge package (company decision). Apps write 
 
 ## Testing in apps
 
-No fake yet. Outbound: `Http::fake` for the eCollection host (`https://api.bni-ecollection.com`, staging `apibeta.bni-ecollection.com`) and the SNAP base URL (`https://merchant-api.qris-bni.com/apisnap/*`). Inbound VA: post a real encrypted body:
+Use `ESolution\BNIPayment\Testing\BniFake` + `BniCallback` (since 2.4.0; never active unless called; `BniFake::fake()` and `BniCallback` token issuing throw `LogicException` outside the `testing` environment). They fake HTTP / build real requests, so the package's encryption, signatures, persistence, settlement and events really run.
 
 ```php
-config(['bni.va_callback' => ['320' => 'secret']]);
-BniBilling::create(['trx_id' => 'INV-1', 'trx_amount' => '150000', 'billing_type' => 'c']);
+use ESolution\BNIPayment\Testing\{BniFake, BniCallback};
+
+$bni = BniFake::fake();                       // test credentials in config('bni.*') + Http::fake for BNI hosts
 Event::fake([BniBillingPaid::class]);
-$this->postJson('/bni/va/callback', ['client_id' => '320', 'data' => BniEnc::encrypt(
-    ['trx_id' => 'INV-1', 'payment_amount' => '150000', 'payment_ntb' => 'NTB-1'], '320', 'secret')])
-    ->assertJson(['status' => '000']);
+$this->postJson('/invoices', ['amount' => 150000])->assertCreated();   // your code calls BniVaClient::createVa()
+$bni->assertVaCreated(fn (array $p) => $p['trx_amount'] === '150000');
+$paid = BniCallback::vaPaid(BniBilling::latest('id')->first());
+$paid->send($this)->assertJson(['status' => '000']);
+$paid->send($this)->assertJson(['status' => '000']);   // redelivery: no-op
 Event::assertDispatchedTimes(BniBillingPaid::class, 1);
 ```
 
-QRIS signing helpers: see `tests/CallbackSecurityTest.php` (`qrisToken()`, `sign()`, `notify()`).
+- `BniFake::fake(array $overrides = []): static` sets `bni.client_id`/`secret`/`va_callback`, `bni.snap.*` (client id/secret, partner id, generated RSA key paths), `bni.qris.merchant_id`/`terminal_id` and one inbound `bni.callback` client to test values (`$overrides` = dot keys under `bni.`, applied last), and registers an `Http::fake` callback that answers only the configured eCollection host and SNAP base URL (VA create/update/inquiry with BniEnc-encrypted `data`; SNAP `access-token/b2b`, `qr/qr-mpm-generate`, `qr/qr-mpm-query`). Other hosts fall through to your own `Http::fake` stubs; call `BniFake::fake()` before them. The VA client must be called with a client id/secret the fake knows (`config('bni.va_callback')[$clientId]`, else `config('bni.secret')`; e.g. pass `config('bni.client_id')`, `config('bni.secret')`). State: created bills are remembered, so inquiry/query answer for them (unpaid by default).
+  Like BNI it rejects bad requests: VA payload that does not decrypt → `002`, create on an existing `trx_id` → `105`, update/inquiry of an unknown `trx_id` → `101`; SNAP token `X-SIGNATURE` (RSA, `bni.snap.public_key_path`), Bearer token (must be one it issued) and `X-SIGNATURE` (HMAC-SHA512 with `bni.snap.client_secret`, or RSA without a token) are verified, else HTTP 401 with SNAP `responseCode`.
+  - `failNext(string $operation, int|string|\Throwable $with = 500): static` — operation `create|update|inquiry|token|generate|query` (others throw `InvalidArgumentException`); int = HTTP status, string = BNI code (VA `status` like `'101'`, SNAP `responseCode` like `'4045101'`), Throwable = thrown (e.g. `ConnectionException`).
+  - `markVaPaid(string $trxId, ?string $amount = null, ?string $paymentNtb = null): static`, `markQrisPaid(string $partnerReferenceNo, ?string $amount = null): static` — next inquiry/query reports paid (drives `bni:reconcile` / `queryPayment`).
+  - `assertVaCreated(?callable $fn)`, `assertVaUpdated(?callable $fn)`, `assertVaInquired(?callable $fn)` (`$fn(array $decryptedPayload): bool`), `assertQrGenerated(?callable $fn)`, `assertQrQueried(?callable $fn)` (`$fn(array $body): bool`), `assertNothingSent()` (BNI hosts only).
+- `BniCallback` builds inbound requests signed with the config credentials (works with `BniFake::fake()` or your own config):
+  - `vaPaid(BniBilling $billing, array $overrides = []): static` — BniEnc-encrypted VA notification (first `bni.va_callback` client), default amount = `trx_amount`, random `payment_ntb`; `legacy(): static` targets `/bni/va/payment-notification` instead of `/bni/va/callback`.
+  - `qrisPaid(BniBilling $billing, array $overrides = []): static`, `qrisFailed(BniBilling $billing, string $status = '06', array $overrides = []): static` — QRIS MPM notify with a Bearer token (`send()` obtains it from the real SNAP B2B token route, tenant `test` or `forTenant()`; a bare `toRequest()` stores one hashed in `bni_access_tokens` on the default connection) and `X-SIGNATURE` per the first `bni.callback` client's `signature_type`; `$overrides` merge recursively (e.g. `['amount' => ['value' => '1.00']]`).
+  - `accessToken(string $tenantId = 'test'): static` — RSA-signed SNAP B2B token request; `forTenant(string $tenantId): static` targets `/api/bni/{tenantId}/snap/...` instead of `/bni/qris/callback`.
+  - `toRequest(): array` = `[method, uri, rawJsonBody, headers]` (encrypted/signed at call time); `send($testCase): TestResponse` posts it via `$testCase->call()`. Sending the same builder twice is a redelivery (same idempotency key).
+
+No model factories: create bills through the faked clients (`createVa`, `generateQr`) or `BniBilling::create([...])`.
 
 ## Invariants (do not break)
 
@@ -126,7 +140,7 @@ QRIS signing helpers: see `tests/CallbackSecurityTest.php` (`qrisToken()`, `sign
 ## Working on this repo
 
 - `composer install`, then `composer test` (PHPUnit + Orchestra Testbench, sqlite in-memory), `composer validate --strict`, `composer audit`.
-- Tests in `tests/` (`CallbackSecurityTest`, `AmountMatchTest`, `InquirySettlementTest`, `OutboundClientTest`, `MigrationTest`).
+- Tests in `tests/` (`TestingFakeTest` covers `src/Testing`, `CallbackSecurityTest`, `AmountMatchTest`, `InquirySettlementTest`, `OutboundClientTest`, `MigrationTest`).
 - CI (`.github/workflows/ci.yml`): PHP 8.3 / Laravel 12 and PHP 8.4 / Laravel 13.
 - Versioning: SemVer, tags without prefix (e.g. `2.1.0`). Every change gets a `CHANGELOG.md` entry. Breaking change = next major + README "Upgrading".
 - `composer openapi` regenerates `docs/openapi.json` (dedoc/scramble via Testbench, `tools/openapi.php`); `composer openapi:check` fails if it is stale (CI, PHP 8.4/Laravel 13 cell). Rerun after changing routes, controllers, validation rules or models.

@@ -2,6 +2,22 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [2.4.0] - 2026-12-26
+
+### Fixed
+- `createVa()` / `updateVa()` read the response as `$res['data']`, but the client returns the decrypted payload itself, so a virtual account number assigned by BNI was never stored (`bni_billings.virtual_account` stayed null unless the request carried it).
+
+### Added
+- `ESolution\BNIPayment\Testing\BniFake`: `Http::fake`-based fake of the eCollection (VA create/update/inquiry, BniEnc) and
+  QRIS SNAP (token, generate, query) hosts with generated test credentials, `failNext()`, `markVaPaid()` / `markQrisPaid()`
+  and intent assertions (`assertVaCreated()`, `assertQrGenerated()`, `assertNothingSent()`, ...).
+- `ESolution\BNIPayment\Testing\BniCallback`: builders for correctly encrypted VA notifications and signed QRIS notify /
+  SNAP B2B token requests (`vaPaid()`, `legacy()`, `qrisPaid()`, `qrisFailed()`, `accessToken()`, `forTenant()`, `toRequest()`, `send()`;
+  QRIS `send()` gets its token from the real token route).
+- The fake rejects like BNI: undecryptable VA payload (`002`), duplicate create (`105`), unknown update/inquiry (`101`),
+  bad SNAP token signature / Bearer token / `X-SIGNATURE` (HTTP 401). Both helpers throw `LogicException` outside tests.
+- README "Testing" / AGENTS.md "Testing in apps" examples.
+
 ## [2.3.1] - 2026-12-26
 
 ### Documentation

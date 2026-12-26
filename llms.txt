@@ -5,6 +5,7 @@
 - Migrations are publish-only: `php artisan vendor:publish --tag=bni-migrations` then `php artisan migrate`.
 - No permissions: all routes are provider callbacks.
 - Paid event: `ESolution\BNIPayment\Events\BniBillingPaid` (`$billing`, `$tenantId`). Apps write their own accounting journals in a listener keyed on `$billing->trx_id`.
+- Testing in apps: `ESolution\BNIPayment\Testing\BniFake::fake()` (fakes BNI hosts) + `BniCallback::vaPaid($billing)->send($this)` / `qrisPaid()` (signed callbacks).
 
 ## Docs
 
