@@ -1,0 +1,1116 @@
+{
+    "info": {
+        "description": "Laravel package for BNI eCollection (VA) & QRIS with auditing, granular errors, tests & OpenAPI spec.",
+        "title": "elgibor-solution/laravel-payment-bni",
+        "version": "2.x"
+    },
+    "openapi": "3.1.2",
+    "paths": {
+        "/api/bni/{tenantId}/snap/v1.0/access-token/b2b": {
+            "post": {
+                "description": "BNI calls this before the QRIS MPM notify. `X-SIGNATURE` = base64 SHA256withRSA of\n`<X-CLIENT-KEY>|<X-TIMESTAMP>`, verified with the client's public key (`bni.callback.<client>.public_key_path`).\nReturns `accessToken` (valid `bni.oauth_timeout_minutes`), stored hashed.\n\nWebhook: unauthenticated, verified by the `X-SIGNATURE` signature header.",
+                "operationId": "authTokenB2B.handle",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "tenantId",
+                        "required": true,
+                        "schema": {
+                            "default": null,
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Client id configured under `bni.callback`.",
+                        "in": "header",
+                        "name": "X-CLIENT-KEY",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "ISO-8601 timestamp with offset, within `bni.callback_timestamp_tolerance` seconds.",
+                        "in": "header",
+                        "name": "X-TIMESTAMP",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "in": "header",
+                        "name": "X-SIGNATURE",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "accessToken": {
+                                            "type": "string"
+                                        },
+                                        "expiresIn": {
+                                            "type": "number"
+                                        },
+                                        "responseCode": {
+                                            "const": "2007300",
+                                            "type": "string"
+                                        },
+                                        "responseMessage": {
+                                            "const": "Successful",
+                                            "type": "string"
+                                        },
+                                        "tokenType": {
+                                            "const": "BearerToken",
+                                            "type": "string"
+                                        }
+                                    },
+                                    "required": [
+                                        "responseCode",
+                                        "responseMessage",
+                                        "accessToken",
+                                        "tokenType",
+                                        "expiresIn"
+                                    ],
+                                    "type": "object"
+                                }
+                            }
+                        },
+                        "description": ""
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "anyOf": [
+                                        {
+                                            "properties": {
+                                                "responseCode": {
+                                                    "const": "4007301",
+                                                    "type": "string"
+                                                },
+                                                "responseMessage": {
+                                                    "const": "Invalid Field Format",
+                                                    "type": "string"
+                                                }
+                                            },
+                                            "required": [
+                                                "responseCode",
+                                                "responseMessage"
+                                            ],
+                                            "type": "object"
+                                        },
+                                        {
+                                            "properties": {
+                                                "responseCode": {
+                                                    "const": "4007300",
+                                                    "type": "string"
+                                                },
+                                                "responseMessage": {
+                                                    "const": "Bad Request",
+                                                    "type": "string"
+                                                }
+                                            },
+                                            "required": [
+                                                "responseCode",
+                                                "responseMessage"
+                                            ],
+                                            "type": "object"
+                                        }
+                                    ]
+                                }
+                            }
+                        },
+                        "description": ""
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "anyOf": [
+                                        {
+                                            "properties": {
+                                                "responseCode": {
+                                                    "const": "4017300",
+                                                    "type": "string"
+                                                },
+                                                "responseMessage": {
+                                                    "const": "Unauthorized. [Invalid X-SIGNATURE]",
+                                                    "type": "string"
+                                                }
+                                            },
+                                            "required": [
+                                                "responseCode",
+                                                "responseMessage"
+                                            ],
+                                            "type": "object"
+                                        },
+                                        {
+                                            "properties": {
+                                                "responseCode": {
+                                                    "const": "4017300",
+                                                    "type": "string"
+                                                },
+                                                "responseMessage": {
+                                                    "const": "Unauthorized Client",
+                                                    "type": "string"
+                                                }
+                                            },
+                                            "required": [
+                                                "responseCode",
+                                                "responseMessage"
+                                            ],
+                                            "type": "object"
+                                        },
+                                        {
+                                            "properties": {
+                                                "responseCode": {
+                                                    "const": "4017300",
+                                                    "type": "string"
+                                                },
+                                                "responseMessage": {
+                                                    "const": "Unauthorized. [Invalid X-TIMESTAMP]",
+                                                    "type": "string"
+                                                }
+                                            },
+                                            "required": [
+                                                "responseCode",
+                                                "responseMessage"
+                                            ],
+                                            "type": "object"
+                                        }
+                                    ]
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                },
+                "security": [],
+                "summary": "SNAP B2B access token for BNI QRIS notifications",
+                "tags": [
+                    "AuthTokenB2B"
+                ],
+                "x-signature-header": "X-SIGNATURE"
+            }
+        },
+        "/api/bni/{tenantId}/snap/v1.0/qr/qr-mpm-notify": {
+            "post": {
+                "description": "Requires `Authorization: Bearer <token>` with an unexpired token issued by the SNAP B2B access-token\nroute, a fresh `X-TIMESTAMP` and a valid `X-SIGNATURE` (HMAC-SHA512 or SHA256withRSA per\n`bni.callback.<client>.signature_type`). Idempotent per reference + status. Responds SNAP\n`responseCode`/`responseMessage` (2005200 on success).\n\nWebhook: unauthenticated, verified by the `X-SIGNATURE` signature header.",
+                "operationId": "eSolution.bNIPayment.bniCallback.qris_4",
+                "parameters": [
+                    {
+                        "in": "path",
+                        "name": "tenantId",
+                        "required": true,
+                        "schema": {
+                            "default": null,
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "ISO-8601 timestamp within `bni.callback_timestamp_tolerance` seconds.",
+                        "in": "header",
+                        "name": "X-TIMESTAMP",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "in": "header",
+                        "name": "X-SIGNATURE",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "properties": {
+                                    "additionalInfo": {
+                                        "description": "Provider extras, e.g. `paidTime`.",
+                                        "items": {},
+                                        "type": "array"
+                                    },
+                                    "amount": {
+                                        "description": "Paid amount: {\"value\": \"10000.00\", \"currency\": \"IDR\"} (value is a decimal string).",
+                                        "properties": {
+                                            "currency": {
+                                                "type": "string"
+                                            },
+                                            "value": {
+                                                "type": "string"
+                                            }
+                                        },
+                                        "required": [
+                                            "value",
+                                            "currency"
+                                        ],
+                                        "type": "object"
+                                    },
+                                    "latestTransactionStatus": {
+                                        "description": "SNAP status `00`-`07`; `00` = paid.",
+                                        "type": "string"
+                                    },
+                                    "originalPartnerReferenceNo": {
+                                        "description": "Merchant reference number.",
+                                        "type": "string"
+                                    },
+                                    "originalReferenceNo": {
+                                        "description": "BNI QRIS reference number.",
+                                        "type": "string"
+                                    },
+                                    "transactionStatusDesc": {
+                                        "description": "Status description.",
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "originalReferenceNo",
+                                    "latestTransactionStatus",
+                                    "amount"
+                                ],
+                                "type": "object"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "responseCode": {
+                                            "const": "2005200",
+                                            "type": "string"
+                                        },
+                                        "responseMessage": {
+                                            "const": "Request has been processed successfully",
+                                            "type": "string"
+                                        }
+                                    },
+                                    "required": [
+                                        "responseCode",
+                                        "responseMessage"
+                                    ],
+                                    "type": "object"
+                                }
+                            }
+                        },
+                        "description": ""
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "anyOf": [
+                                        {
+                                            "properties": {
+                                                "responseCode": {
+                                                    "const": "4005201",
+                                                    "type": "string"
+                                                },
+                                                "responseMessage": {
+                                                    "const": "Invalid Field Format",
+                                                    "type": "string"
+                                                }
+                                            },
+                                            "required": [
+                                                "responseCode",
+                                                "responseMessage"
+                                            ],
+                                            "type": "object"
+                                        },
+                                        {
+                                            "properties": {
+                                                "responseCode": {
+                                                    "const": "4005201",
+                                                    "type": "string"
+                                                },
+                                                "responseMessage": {
+                                                    "const": "Invalid Field Format [Authorization]",
+                                                    "type": "string"
+                                                }
+                                            },
+                                            "required": [
+                                                "responseCode",
+                                                "responseMessage"
+                                            ],
+                                            "type": "object"
+                                        }
+                                    ]
+                                }
+                            }
+                        },
+                        "description": ""
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "anyOf": [
+                                        {
+                                            "properties": {
+                                                "responseCode": {
+                                                    "const": "4015200",
+                                                    "type": "string"
+                                                },
+                                                "responseMessage": {
+                                                    "const": "Unauthorized. [Invalid X-SIGNATURE]",
+                                                    "type": "string"
+                                                }
+                                            },
+                                            "required": [
+                                                "responseCode",
+                                                "responseMessage"
+                                            ],
+                                            "type": "object"
+                                        },
+                                        {
+                                            "properties": {
+                                                "responseCode": {
+                                                    "const": "4015200",
+                                                    "type": "string"
+                                                },
+                                                "responseMessage": {
+                                                    "const": "Unauthorized. [Invalid X-TIMESTAMP]",
+                                                    "type": "string"
+                                                }
+                                            },
+                                            "required": [
+                                                "responseCode",
+                                                "responseMessage"
+                                            ],
+                                            "type": "object"
+                                        },
+                                        {
+                                            "properties": {
+                                                "responseCode": {
+                                                    "const": "4015200",
+                                                    "type": "string"
+                                                },
+                                                "responseMessage": {
+                                                    "const": "Unauthorized. [Unknown client]",
+                                                    "type": "string"
+                                                }
+                                            },
+                                            "required": [
+                                                "responseCode",
+                                                "responseMessage"
+                                            ],
+                                            "type": "object"
+                                        },
+                                        {
+                                            "properties": {
+                                                "responseCode": {
+                                                    "const": "4015201",
+                                                    "type": "string"
+                                                },
+                                                "responseMessage": {
+                                                    "const": "Unauthorized. [Invalid Token (B2B)]",
+                                                    "type": "string"
+                                                }
+                                            },
+                                            "required": [
+                                                "responseCode",
+                                                "responseMessage"
+                                            ],
+                                            "type": "object"
+                                        }
+                                    ]
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                },
+                "security": [],
+                "summary": "BNI QRIS SNAP MPM payment notify",
+                "tags": [
+                    "BniCallback"
+                ],
+                "x-signature-header": "X-SIGNATURE"
+            }
+        },
+        "/bni/qris/callback": {
+            "post": {
+                "description": "Requires `Authorization: Bearer <token>` with an unexpired token issued by the SNAP B2B access-token\nroute, a fresh `X-TIMESTAMP` and a valid `X-SIGNATURE` (HMAC-SHA512 or SHA256withRSA per\n`bni.callback.<client>.signature_type`). Idempotent per reference + status. Responds SNAP\n`responseCode`/`responseMessage` (2005200 on success).\n\nWebhook: unauthenticated, verified by the `X-SIGNATURE` signature header.",
+                "operationId": "bni.qris.callback",
+                "parameters": [
+                    {
+                        "description": "ISO-8601 timestamp within `bni.callback_timestamp_tolerance` seconds.",
+                        "in": "header",
+                        "name": "X-TIMESTAMP",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "in": "header",
+                        "name": "X-SIGNATURE",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    }
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "properties": {
+                                    "additionalInfo": {
+                                        "description": "Provider extras, e.g. `paidTime`.",
+                                        "items": {},
+                                        "type": "array"
+                                    },
+                                    "amount": {
+                                        "description": "Paid amount: {\"value\": \"10000.00\", \"currency\": \"IDR\"} (value is a decimal string).",
+                                        "properties": {
+                                            "currency": {
+                                                "type": "string"
+                                            },
+                                            "value": {
+                                                "type": "string"
+                                            }
+                                        },
+                                        "required": [
+                                            "value",
+                                            "currency"
+                                        ],
+                                        "type": "object"
+                                    },
+                                    "latestTransactionStatus": {
+                                        "description": "SNAP status `00`-`07`; `00` = paid.",
+                                        "type": "string"
+                                    },
+                                    "originalPartnerReferenceNo": {
+                                        "description": "Merchant reference number.",
+                                        "type": "string"
+                                    },
+                                    "originalReferenceNo": {
+                                        "description": "BNI QRIS reference number.",
+                                        "type": "string"
+                                    },
+                                    "transactionStatusDesc": {
+                                        "description": "Status description.",
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "originalReferenceNo",
+                                    "latestTransactionStatus",
+                                    "amount"
+                                ],
+                                "type": "object"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "responseCode": {
+                                            "const": "2005200",
+                                            "type": "string"
+                                        },
+                                        "responseMessage": {
+                                            "const": "Request has been processed successfully",
+                                            "type": "string"
+                                        }
+                                    },
+                                    "required": [
+                                        "responseCode",
+                                        "responseMessage"
+                                    ],
+                                    "type": "object"
+                                }
+                            }
+                        },
+                        "description": ""
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "anyOf": [
+                                        {
+                                            "properties": {
+                                                "responseCode": {
+                                                    "const": "4005201",
+                                                    "type": "string"
+                                                },
+                                                "responseMessage": {
+                                                    "const": "Invalid Field Format",
+                                                    "type": "string"
+                                                }
+                                            },
+                                            "required": [
+                                                "responseCode",
+                                                "responseMessage"
+                                            ],
+                                            "type": "object"
+                                        },
+                                        {
+                                            "properties": {
+                                                "responseCode": {
+                                                    "const": "4005201",
+                                                    "type": "string"
+                                                },
+                                                "responseMessage": {
+                                                    "const": "Invalid Field Format [Authorization]",
+                                                    "type": "string"
+                                                }
+                                            },
+                                            "required": [
+                                                "responseCode",
+                                                "responseMessage"
+                                            ],
+                                            "type": "object"
+                                        }
+                                    ]
+                                }
+                            }
+                        },
+                        "description": ""
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "anyOf": [
+                                        {
+                                            "properties": {
+                                                "responseCode": {
+                                                    "const": "4015200",
+                                                    "type": "string"
+                                                },
+                                                "responseMessage": {
+                                                    "const": "Unauthorized. [Invalid X-SIGNATURE]",
+                                                    "type": "string"
+                                                }
+                                            },
+                                            "required": [
+                                                "responseCode",
+                                                "responseMessage"
+                                            ],
+                                            "type": "object"
+                                        },
+                                        {
+                                            "properties": {
+                                                "responseCode": {
+                                                    "const": "4015200",
+                                                    "type": "string"
+                                                },
+                                                "responseMessage": {
+                                                    "const": "Unauthorized. [Invalid X-TIMESTAMP]",
+                                                    "type": "string"
+                                                }
+                                            },
+                                            "required": [
+                                                "responseCode",
+                                                "responseMessage"
+                                            ],
+                                            "type": "object"
+                                        },
+                                        {
+                                            "properties": {
+                                                "responseCode": {
+                                                    "const": "4015200",
+                                                    "type": "string"
+                                                },
+                                                "responseMessage": {
+                                                    "const": "Unauthorized. [Unknown client]",
+                                                    "type": "string"
+                                                }
+                                            },
+                                            "required": [
+                                                "responseCode",
+                                                "responseMessage"
+                                            ],
+                                            "type": "object"
+                                        },
+                                        {
+                                            "properties": {
+                                                "responseCode": {
+                                                    "const": "4015201",
+                                                    "type": "string"
+                                                },
+                                                "responseMessage": {
+                                                    "const": "Unauthorized. [Invalid Token (B2B)]",
+                                                    "type": "string"
+                                                }
+                                            },
+                                            "required": [
+                                                "responseCode",
+                                                "responseMessage"
+                                            ],
+                                            "type": "object"
+                                        }
+                                    ]
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                },
+                "security": [],
+                "summary": "BNI QRIS SNAP MPM payment notify",
+                "tags": [
+                    "BniCallback"
+                ],
+                "x-signature-header": "X-SIGNATURE"
+            }
+        },
+        "/bni/va/callback": {
+            "post": {
+                "description": "Body: {\"client_id\": \"...\", \"data\": \"<BniEnc>\"}. Unauthenticated; authenticity = successful BniEnc\ndecryption of `data` with the client's shared secret (`bni.va_callback`), which also enforces BNI's\nembedded-timestamp window. Decrypted payload must contain `trx_id`, `payment_amount`, `payment_ntb`.\nIdempotent: a repeated notification is a no-op. Responds `{\"status\": \"000\"}` on success,\n`{\"status\": \"999\", \"message\": \"...\"}` with 401 (decrypt failed) or 400 (invalid payload).",
+                "operationId": "bni.va.callback",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "properties": {
+                                    "client_id": {
+                                        "description": "BNI eCollection client id (key of `bni.va_callback`).",
+                                        "type": "string"
+                                    },
+                                    "data": {
+                                        "description": "BniEnc-encrypted payment payload.",
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "client_id",
+                                    "data"
+                                ],
+                                "type": "object"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "status": {
+                                            "const": "000",
+                                            "type": "string"
+                                        }
+                                    },
+                                    "required": [
+                                        "status"
+                                    ],
+                                    "type": "object"
+                                }
+                            }
+                        },
+                        "description": ""
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "message": {
+                                            "const": "Invalid payload",
+                                            "type": "string"
+                                        },
+                                        "status": {
+                                            "const": "999",
+                                            "type": "string"
+                                        }
+                                    },
+                                    "required": [
+                                        "status",
+                                        "message"
+                                    ],
+                                    "type": "object"
+                                }
+                            }
+                        },
+                        "description": ""
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "message": {
+                                            "const": "Invalid client_id, secret key or timestamp",
+                                            "type": "string"
+                                        },
+                                        "status": {
+                                            "const": "999",
+                                            "type": "string"
+                                        }
+                                    },
+                                    "required": [
+                                        "status",
+                                        "message"
+                                    ],
+                                    "type": "object"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                },
+                "summary": "BNI eCollection (VA) payment notification",
+                "tags": [
+                    "BniCallback"
+                ]
+            }
+        },
+        "/bni/va/mock-create": {
+            "post": {
+                "description": "Returns canned responses; never enable in production.",
+                "operationId": "mock.createVa",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "properties": {
+                                    "trx_id": {
+                                        "default": "INV-MOCK-1",
+                                        "type": "string"
+                                    }
+                                },
+                                "type": "object"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "data": {
+                                            "properties": {
+                                                "trx_id": {},
+                                                "virtual_account": {
+                                                    "const": "8001000000000001",
+                                                    "type": "string"
+                                                }
+                                            },
+                                            "required": [
+                                                "virtual_account",
+                                                "trx_id"
+                                            ],
+                                            "type": "object"
+                                        },
+                                        "status": {
+                                            "const": "000",
+                                            "type": "string"
+                                        }
+                                    },
+                                    "required": [
+                                        "status",
+                                        "data"
+                                    ],
+                                    "type": "object"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                },
+                "summary": "Mock VA create (local development only, `bni.routes.mock`)",
+                "tags": [
+                    "Mock"
+                ]
+            }
+        },
+        "/bni/va/mock-inquiry": {
+            "post": {
+                "description": "Returns canned responses; never enable in production.",
+                "operationId": "mock.inquiryVa",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "properties": {
+                                    "client_id": {
+                                        "default": "320",
+                                        "type": "string"
+                                    },
+                                    "trx_id": {
+                                        "default": "INV-MOCK-1",
+                                        "type": "string"
+                                    }
+                                },
+                                "type": "object"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "data": {
+                                            "properties": {
+                                                "billing_type": {
+                                                    "const": "c",
+                                                    "type": "string"
+                                                },
+                                                "client_id": {},
+                                                "customer_email": {
+                                                    "const": "xxx@email.com",
+                                                    "type": "string"
+                                                },
+                                                "customer_name": {
+                                                    "const": "Mr. X",
+                                                    "type": "string"
+                                                },
+                                                "customer_phone": {
+                                                    "const": "08123123123",
+                                                    "type": "string"
+                                                },
+                                                "datetime_created": {
+                                                    "const": "2016-02-01 16:00:00",
+                                                    "type": "string"
+                                                },
+                                                "datetime_created_iso8601": {
+                                                    "const": "2016-02-01T16:00:00+07:00",
+                                                    "type": "string"
+                                                },
+                                                "datetime_expired": {
+                                                    "const": "2016-03-01 16:00:00",
+                                                    "type": "string"
+                                                },
+                                                "datetime_expired_iso8601": {
+                                                    "const": "2016-03-01T16:00:00+07:00",
+                                                    "type": "string"
+                                                },
+                                                "datetime_last_updated": {
+                                                    "const": "2016-02-10 16:00:00",
+                                                    "type": "string"
+                                                },
+                                                "datetime_last_updated_iso8601": {
+                                                    "const": "2016-02-10T16:00:00+07:00",
+                                                    "type": "string"
+                                                },
+                                                "datetime_payment": {
+                                                    "const": "2016-02-23 23:23:09",
+                                                    "type": "string"
+                                                },
+                                                "datetime_payment_iso8601": {
+                                                    "const": "2015-06-23T23:23:09+07:00",
+                                                    "type": "string"
+                                                },
+                                                "description": {
+                                                    "const": "Payment of Trx 123000001",
+                                                    "type": "string"
+                                                },
+                                                "payment_amount": {
+                                                    "const": "100000",
+                                                    "type": "string"
+                                                },
+                                                "payment_ntb": {
+                                                    "const": "023589",
+                                                    "type": "string"
+                                                },
+                                                "trx_amount": {
+                                                    "const": "100000",
+                                                    "type": "string"
+                                                },
+                                                "trx_id": {},
+                                                "va_status": {
+                                                    "const": "2",
+                                                    "type": "string"
+                                                },
+                                                "virtual_account": {
+                                                    "const": "8001000000000001",
+                                                    "type": "string"
+                                                }
+                                            },
+                                            "required": [
+                                                "client_id",
+                                                "trx_id",
+                                                "trx_amount",
+                                                "virtual_account",
+                                                "customer_name",
+                                                "customer_phone",
+                                                "customer_email",
+                                                "datetime_created",
+                                                "datetime_expired",
+                                                "datetime_last_updated",
+                                                "datetime_payment",
+                                                "payment_ntb",
+                                                "payment_amount",
+                                                "va_status",
+                                                "billing_type",
+                                                "description",
+                                                "datetime_created_iso8601",
+                                                "datetime_expired_iso8601",
+                                                "datetime_last_updated_iso8601",
+                                                "datetime_payment_iso8601"
+                                            ],
+                                            "type": "object"
+                                        },
+                                        "status": {
+                                            "const": "000",
+                                            "type": "string"
+                                        }
+                                    },
+                                    "required": [
+                                        "status",
+                                        "data"
+                                    ],
+                                    "type": "object"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                },
+                "summary": "Mock VA inquiry (local development only, `bni.routes.mock`)",
+                "tags": [
+                    "Mock"
+                ]
+            }
+        },
+        "/bni/va/mock-update": {
+            "put": {
+                "description": "Returns canned responses; never enable in production.",
+                "operationId": "mock.updateVa",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "properties": {
+                                    "trx_id": {
+                                        "default": "INV-MOCK-1",
+                                        "type": "string"
+                                    },
+                                    "virtual_account": {
+                                        "default": "8320000000000001",
+                                        "type": "string"
+                                    }
+                                },
+                                "type": "object"
+                            }
+                        }
+                    }
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "data": {
+                                            "properties": {
+                                                "trx_id": {},
+                                                "virtual_account": {}
+                                            },
+                                            "required": [
+                                                "virtual_account",
+                                                "trx_id"
+                                            ],
+                                            "type": "object"
+                                        },
+                                        "status": {
+                                            "const": "000",
+                                            "type": "string"
+                                        }
+                                    },
+                                    "required": [
+                                        "status",
+                                        "data"
+                                    ],
+                                    "type": "object"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                },
+                "summary": "Mock VA update (local development only, `bni.routes.mock`)",
+                "tags": [
+                    "Mock"
+                ]
+            }
+        },
+        "/bni/va/payment-notification": {
+            "post": {
+                "description": "Same body, BniEnc verification, idempotency and responses as `POST /bni/va/callback`.",
+                "operationId": "bni.va.payment_notification",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "properties": {
+                                    "client_id": {
+                                        "description": "BNI eCollection client id (key of `bni.va_callback`).",
+                                        "type": "string"
+                                    },
+                                    "data": {
+                                        "description": "BniEnc-encrypted payment payload.",
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "client_id",
+                                    "data"
+                                ],
+                                "type": "object"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "properties": {
+                                        "status": {
+                                            "type": "string"
+                                        }
+                                    },
+                                    "required": [
+                                        "status"
+                                    ],
+                                    "type": "object"
+                                }
+                            }
+                        },
+                        "description": "Processed (also for duplicates); 401/400 return `{\"status\": \"999\", \"message\": \"...\"}`."
+                    }
+                },
+                "summary": "BNI eCollection (VA) payment notification (legacy path)",
+                "tags": [
+                    "PaymentNotification"
+                ]
+            }
+        }
+    }
+}

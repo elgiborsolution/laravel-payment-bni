@@ -2,6 +2,8 @@
 
 namespace ESolution\BNIPayment\Http\Controllers;
 
+use Dedoc\Scramble\Attributes\BodyParameter;
+use Dedoc\Scramble\Attributes\HeaderParameter;
 use ESolution\BNIPayment\Events\BniPaymentReceived;
 use ESolution\BNIPayment\Http\Controllers\Concerns\LogsBniControllerActivity;
 use ESolution\BNIPayment\Models\BniBilling;
@@ -23,10 +25,16 @@ class BniCallbackController extends Controller
     private const AMOUNT_RULE = 'regex:/^\d+(\.\d+)?$/';
 
     /**
-     * BNI eCollection (VA) payment notification: {"client_id": "...", "data": "<BniEnc>"}.
-     * Authenticity = successful BniEnc decryption with the client's shared secret, which also
-     * enforces BNI's embedded-timestamp window.
+     * BNI eCollection (VA) payment notification.
+     *
+     * Body: {"client_id": "...", "data": "<BniEnc>"}. Unauthenticated; authenticity = successful BniEnc
+     * decryption of `data` with the client's shared secret (`bni.va_callback`), which also enforces BNI's
+     * embedded-timestamp window. Decrypted payload must contain `trx_id`, `payment_amount`, `payment_ntb`.
+     * Idempotent: a repeated notification is a no-op. Responds `{"status": "000"}` on success,
+     * `{"status": "999", "message": "..."}` with 401 (decrypt failed) or 400 (invalid payload).
      */
+    #[BodyParameter('client_id', 'BNI eCollection client id (key of `bni.va_callback`).', required: true, type: 'string')]
+    #[BodyParameter('data', 'BniEnc-encrypted payment payload.', required: true, type: 'string')]
     public function va(Request $request)
     {
         $startedAt = microtime(true);
@@ -82,7 +90,21 @@ class BniCallbackController extends Controller
         return response()->json(['status' => '000']);
     }
 
-    /** BNI QRIS SNAP MPM payment notify. */
+    /**
+     * BNI QRIS SNAP MPM payment notify.
+     *
+     * Requires `Authorization: Bearer <token>` with an unexpired token issued by the SNAP B2B access-token
+     * route, a fresh `X-TIMESTAMP` and a valid `X-SIGNATURE` (HMAC-SHA512 or SHA256withRSA per
+     * `bni.callback.<client>.signature_type`). Idempotent per reference + status. Responds SNAP
+     * `responseCode`/`responseMessage` (2005200 on success).
+     */
+    #[HeaderParameter('X-TIMESTAMP', 'ISO-8601 timestamp within `bni.callback_timestamp_tolerance` seconds.', required: true, type: 'string')]
+    #[BodyParameter('originalReferenceNo', 'BNI QRIS reference number.', required: true, type: 'string')]
+    #[BodyParameter('originalPartnerReferenceNo', 'Merchant reference number.', required: false, type: 'string')]
+    #[BodyParameter('latestTransactionStatus', 'SNAP status `00`-`07`; `00` = paid.', required: true, type: 'string')]
+    #[BodyParameter('transactionStatusDesc', 'Status description.', required: false, type: 'string')]
+    #[BodyParameter('amount', 'Paid amount: {"value": "10000.00", "currency": "IDR"} (value is a decimal string).', required: true, type: 'array{value: string, currency: string}')]
+    #[BodyParameter('additionalInfo', 'Provider extras, e.g. `paidTime`.', required: false, type: 'array')]
     public function qris(Request $request, $tenantId = null)
     {
         $startedAt = microtime(true);

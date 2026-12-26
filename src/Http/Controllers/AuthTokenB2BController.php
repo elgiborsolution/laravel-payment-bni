@@ -2,6 +2,7 @@
 
 namespace ESolution\BNIPayment\Http\Controllers;
 
+use Dedoc\Scramble\Attributes\HeaderParameter;
 use ESolution\BNIPayment\Http\Controllers\Concerns\LogsBniControllerActivity;
 use Illuminate\Routing\Controller;
 use Illuminate\Http\Request;
@@ -13,6 +14,15 @@ class AuthTokenB2BController extends Controller
 {
     use LogsBniControllerActivity;
     
+    /**
+     * SNAP B2B access token for BNI QRIS notifications.
+     *
+     * BNI calls this before the QRIS MPM notify. `X-SIGNATURE` = base64 SHA256withRSA of
+     * `<X-CLIENT-KEY>|<X-TIMESTAMP>`, verified with the client's public key (`bni.callback.<client>.public_key_path`).
+     * Returns `accessToken` (valid `bni.oauth_timeout_minutes`), stored hashed.
+     */
+    #[HeaderParameter('X-CLIENT-KEY', 'Client id configured under `bni.callback`.', required: true, type: 'string')]
+    #[HeaderParameter('X-TIMESTAMP', 'ISO-8601 timestamp with offset, within `bni.callback_timestamp_tolerance` seconds.', required: true, type: 'string')]
     public function handle(Request $request, $tenantId = null)
     {
         $startedAt = microtime(true);

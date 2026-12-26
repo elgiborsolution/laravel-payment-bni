@@ -43,6 +43,8 @@ php artisan migrate
 | POST | `/api/bni/{tenantId}/snap/v1.0/qr/qr-mpm-notify` | none (as QRIS callback) | QRIS MPM notify, tenant-aware |
 | POST/PUT | `/bni/va/mock-create`, `/bni/va/mock-update`, `/bni/va/mock-inquiry` | none | Only when `BNI_MOCK_ROUTES=true` (local dev) |
 
+Machine-readable spec: `docs/openapi.json` (OpenAPI 3.1, includes the mock routes).
+
 `{prefix}` = `bni.routes.prefix`. `{tenantId}` initializes stancl/tenancy (`config('tenancy.tenant_model')`) when `tenancy()` exists.
 
 ## Config (`config/bni.php`, key `bni`)
@@ -121,4 +123,4 @@ QRIS signing helpers: see `tests/CallbackSecurityTest.php` (`qrisToken()`, `sign
 - Tests in `tests/` (`CallbackSecurityTest`, `AmountMatchTest`, `InquirySettlementTest`, `OutboundClientTest`, `MigrationTest`).
 - CI (`.github/workflows/ci.yml`): PHP 8.3 / Laravel 12 and PHP 8.4 / Laravel 13.
 - Versioning: SemVer, tags without prefix (e.g. `2.1.0`). Every change gets a `CHANGELOG.md` entry. Breaking change = next major + README "Upgrading".
-- Postman collection: `postman/BNI Payment.postman_collection.json`.
+- `composer openapi` regenerates `docs/openapi.json` (dedoc/scramble via Testbench, `tools/openapi.php`); `composer openapi:check` fails if it is stale (CI, PHP 8.4/Laravel 13 cell). Rerun after changing routes, controllers, validation rules or models.

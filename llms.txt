@@ -13,8 +13,8 @@
 - [CHANGELOG](https://github.com/elgiborsolution/laravel-payment-bni/blob/main/CHANGELOG.md)
 - [Config](https://github.com/elgiborsolution/laravel-payment-bni/blob/main/config/bni.php)
 - [Routes](https://github.com/elgiborsolution/laravel-payment-bni/blob/main/routes/api.php)
+- [OpenAPI](https://github.com/elgiborsolution/laravel-payment-bni/blob/main/docs/openapi.json): OpenAPI 3.1 spec of every route with request/response schemas and signature headers (`x-signature-header`); no route requires a permission
 
 ## Optional
 
-- [Postman collection](https://github.com/elgiborsolution/laravel-payment-bni/blob/main/postman/BNI%20Payment.postman_collection.json)
 - [Callback tests](https://github.com/elgiborsolution/laravel-payment-bni/blob/main/tests/CallbackSecurityTest.php): signing / encryption examples
