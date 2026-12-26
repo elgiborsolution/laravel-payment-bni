@@ -43,6 +43,14 @@ class TestingFakeTest extends TestCase
         return BniBilling::where('trx_id', $ref)->firstOrFail();
     }
 
+    public function test_create_va_stores_the_virtual_account_bni_assigned(): void
+    {
+        BniFake::fake();
+
+        // The decrypted response is flat ({virtual_account, trx_id}); the payload carried no virtual_account.
+        $this->assertMatchesRegularExpression('/^8\d+$/', (string) $this->createVa()->virtual_account);
+    }
+
     public function test_va_paid_callback_fires_paid_once_and_duplicate_is_noop(): void
     {
         Event::fake([BniBillingPaid::class]);

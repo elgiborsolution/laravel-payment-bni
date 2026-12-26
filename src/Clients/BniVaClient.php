@@ -12,7 +12,7 @@ final class BniVaClient extends BaseClient
     {
         $payload['client_id'] = $payload['client_id'];
         $res = $this->request('POST', '', $payload, $clientId, $prefix, $secret);
-        $data = $res['data'] ?? [];
+        $data = $res['data'] ?? $res; // BaseClient returns the decrypted payload itself
         $trxId = $data['trx_id'] ?? $payload['trx_id'] ?? null;
         if ($trxId) {
             BniBilling::updateOrCreate(['trx_id' => $trxId], [
@@ -34,7 +34,7 @@ final class BniVaClient extends BaseClient
         $payload['client_id'] = $payload['client_id'];
         $payload['type'] = $payload['type'] ?? 'updatebilling';
         $res = $this->request('POST', '', $payload, $clientId, $prefix, $secret);
-        $data = $res['data'] ?? [];
+        $data = $res['data'] ?? $res; // BaseClient returns the decrypted payload itself
         $trxId = $data['trx_id'] ?? $payload['trx_id'] ?? null;
         if ($trxId) {
             BniBilling::updateOrCreate(['trx_id' => $trxId], [

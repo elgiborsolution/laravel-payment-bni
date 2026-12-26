@@ -4,6 +4,9 @@ All notable changes to this project are documented here. Format: [Keep a Changel
 
 ## [2.4.0] - 2026-12-26
 
+### Fixed
+- `createVa()` / `updateVa()` read the response as `$res['data']`, but the client returns the decrypted payload itself, so a virtual account number assigned by BNI was never stored (`bni_billings.virtual_account` stayed null unless the request carried it).
+
 ### Added
 - `ESolution\BNIPayment\Testing\BniFake`: `Http::fake`-based fake of the eCollection (VA create/update/inquiry, BniEnc) and
   QRIS SNAP (token, generate, query) hosts with generated test credentials, `failNext()`, `markVaPaid()` / `markQrisPaid()`
