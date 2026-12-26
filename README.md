@@ -534,6 +534,30 @@ php artisan migrate
 
 ## 🧪 Testing
 
+### In your app
+
+`BniFake` fakes the BNI hosts over HTTP (sets test credentials in `config('bni.*')`) and `BniCallback` builds correctly
+encrypted / signed VA and QRIS callbacks, so your code and the package's real signing, settlement and events run:
+
+```php
+use ESolution\BNIPayment\Testing\{BniFake, BniCallback};
+
+$bni = BniFake::fake();                       // test credentials in config('bni.*') + Http::fake for BNI hosts
+Event::fake([BniBillingPaid::class]);
+$this->postJson('/invoices', ['amount' => 150000])->assertCreated();   // your code calls BniVaClient::createVa()
+$bni->assertVaCreated(fn (array $p) => $p['trx_amount'] === '150000');
+$paid = BniCallback::vaPaid(BniBilling::latest('id')->first());
+$paid->send($this)->assertJson(['status' => '000']);
+$paid->send($this)->assertJson(['status' => '000']);   // redelivery: no-op
+Event::assertDispatchedTimes(BniBillingPaid::class, 1);
+```
+
+QRIS: `BniCallback::qrisPaid($billing)` / `qrisFailed($billing, '06')` (after `generateQr()` through the fake), amount
+mismatch via `['amount' => ['value' => '1.00']]`, outbound errors via `$bni->failNext('create', 500)`, reconcile via
+`$bni->markVaPaid($trxId)`. Full API: [AGENTS.md › Testing in apps](AGENTS.md#testing-in-apps).
+
+### This package
+
 ```bash
 composer test
 ```

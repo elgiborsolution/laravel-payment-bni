@@ -2,6 +2,16 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [2.4.0] - 2026-12-26
+
+### Added
+- `ESolution\BNIPayment\Testing\BniFake`: `Http::fake`-based fake of the eCollection (VA create/update/inquiry, BniEnc) and
+  QRIS SNAP (token, generate, query) hosts with generated test credentials, `failNext()`, `markVaPaid()` / `markQrisPaid()`
+  and intent assertions (`assertVaCreated()`, `assertQrGenerated()`, `assertNothingSent()`, ...).
+- `ESolution\BNIPayment\Testing\BniCallback`: builders for correctly encrypted VA notifications and signed QRIS notify /
+  SNAP B2B token requests (`vaPaid()`, `qrisPaid()`, `qrisFailed()`, `accessToken()`, `toRequest()`, `send()`).
+- README "Testing" / AGENTS.md "Testing in apps" examples.
+
 ## [2.3.1] - 2026-12-26
 
 ### Documentation
