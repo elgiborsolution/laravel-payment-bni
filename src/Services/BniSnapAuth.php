@@ -2,6 +2,9 @@
 
 namespace ESolution\BNIPayment\Services;
 
+use ESolution\BNIPayment\Exceptions\BniApiException;
+use ESolution\BNIPayment\Exceptions\BniConfigException;
+
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 
@@ -38,7 +41,7 @@ class BniSnapAuth
         $expiresIn   = (int) ($data['expiresIn'] ?? 900); // 900 = 15 menit
 
         if (! $accessToken) {
-            throw new \RuntimeException('BNI SNAP: accessToken kosong, cek response / konfigurasi.');
+            throw new BniApiException('BNI SNAP: accessToken kosong, cek response / konfigurasi.', '', $data);
         }
 
         $ttl = max(60, $expiresIn - 60); // buffer 1 menit
@@ -94,8 +97,10 @@ class BniSnapAuth
         $json = $response->json() ?? [];
 
         if (! $response->successful()) {
-            throw new \RuntimeException(
-                'BNI SNAP Access Token error: HTTP ' . $response->status() . ' ' . json_encode($json)
+            throw new BniApiException(
+                'BNI SNAP Access Token error: HTTP ' . $response->status() . ' ' . json_encode($json),
+                (string) ($json['responseCode'] ?? ''),
+                $json
             );
         }
 
@@ -146,7 +151,7 @@ class BniSnapAuth
             // Symmetric Signature + Access Token
             $clientSecret = $snapConfig['client_secret'] ?? '';
             if ($accessToken === null) {
-                throw new \RuntimeException('BNI SNAP: accessToken wajib diisi untuk signature_type = 1');
+                throw new BniConfigException('BNI SNAP: accessToken wajib diisi untuk signature_type = 1');
             }
 
             $stringToSign = implode(':', [
@@ -179,14 +184,14 @@ class BniSnapAuth
         $path = config('bni.snap.private_key_path');
 
         if (! $path || ! file_exists($path)) {
-            throw new \RuntimeException("BNI SNAP: private key tidak ditemukan di path: {$path}");
+            throw new BniConfigException("BNI SNAP: private key tidak ditemukan di path: {$path}");
         }
 
         $pem = file_get_contents($path);
         $key = openssl_pkey_get_private($pem);
 
         if (! $key) {
-            throw new \RuntimeException("BNI SNAP: private key invalid, cek file: {$path}");
+            throw new BniConfigException("BNI SNAP: private key invalid, cek file: {$path}");
         }
 
         openssl_sign($stringToSign, $rawSignature, $key, OPENSSL_ALGO_SHA256);

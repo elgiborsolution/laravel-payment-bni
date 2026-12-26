@@ -2,6 +2,16 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [2.1.0] - 2026-12-26
+
+### Added
+- Migration adding an index on `bni_billings.qris_reference_no` (QRIS notify / payment lookups no longer scan the table). Run `php artisan migrate`.
+- `BniException` base exception (extends `RuntimeException`) and `BniConfigException` for missing/invalid keys or credentials.
+
+### Changed
+- Access-token failures throw `BniApiException` (HTTP error or empty token; `bniCode` from `responseCode` when present) and key/credential problems throw `BniConfigException` instead of a plain `RuntimeException`. Messages are unchanged; both still extend `RuntimeException`.
+- `BniApiException` now extends `BniException`; its `bniCode` argument is optional.
+
 ## [2.0.1] - 2026-12-25
 
 ### Fixed
