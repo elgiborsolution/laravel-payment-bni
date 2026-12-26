@@ -2,6 +2,9 @@
 
 namespace ESolution\BNIPayment\Services;
 
+use ESolution\BNIPayment\Exceptions\BniApiException;
+use ESolution\BNIPayment\Exceptions\BniConfigException;
+
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 
@@ -48,7 +51,7 @@ class BniQrisAuth
         $expiresIn   = (int) ($data['expiresIn'] ?? 900); // 900 = 15 menit
 
         if (! $accessToken) {
-            throw new \RuntimeException('BNI QRIS: accessToken kosong, cek response / konfigurasi.');
+            throw new BniApiException('BNI QRIS: accessToken kosong, cek response / konfigurasi.', '', $data);
         }
 
         $ttl = max(60, $expiresIn - 60); // buffer 1 menit
@@ -102,8 +105,10 @@ class BniQrisAuth
         $json = $response->json() ?? [];
 
         if (! $response->successful()) {
-            throw new \RuntimeException(
-                'BNI QRIS Access Token error: HTTP ' . $response->status() . ' ' . json_encode($json)
+            throw new BniApiException(
+                'BNI QRIS Access Token error: HTTP ' . $response->status() . ' ' . json_encode($json),
+                (string) ($json['responseCode'] ?? ''),
+                $json
             );
         }
 
@@ -155,7 +160,7 @@ class BniQrisAuth
             // Symmetric Signature + Access Token
             $clientSecret = $snapConfig['client_secret'] ?? '';
             if ($accessToken === null) {
-                throw new \RuntimeException('BNI QRIS: accessToken wajib diisi untuk signature_type = 1');
+                throw new BniConfigException('BNI QRIS: accessToken wajib diisi untuk signature_type = 1');
             }
 
             $stringToSign = implode(':', [
@@ -190,14 +195,14 @@ class BniQrisAuth
         $path = $this->config['private_key_path']??null;
 
         if (! $path || ! file_exists($path)) {
-            throw new \RuntimeException("BNI QRIS: private key tidak ditemukan di path: {$path}");
+            throw new BniConfigException("BNI QRIS: private key tidak ditemukan di path: {$path}");
         }
 
         $pem = file_get_contents($path);
         $key = openssl_pkey_get_private($pem);
 
         if (! $key) {
-            throw new \RuntimeException("BNI QRIS: private key invalid, cek file: {$path}");
+            throw new BniConfigException("BNI QRIS: private key invalid, cek file: {$path}");
         }
 
         openssl_sign($stringToSign, $rawSignature, $key, OPENSSL_ALGO_SHA256);

@@ -2,13 +2,11 @@
 
 namespace ESolution\BNIPayment\Exceptions;
 
-use Exception;
-
-class BniApiException extends Exception
+class BniApiException extends BniException
 {
     public function __construct(
         string $message,
-        public readonly string $bniCode,
+        public readonly string $bniCode = '',
         public readonly array $response = [],
         public readonly array $context = []
     ) {

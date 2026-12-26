@@ -545,3 +545,9 @@ Apache 2.0
 
 **PT Elgibor Solusi Digital**  
 https://elgibor-solution.com
+
+### Exceptions
+
+All package exceptions extend `ESolution\BNIPayment\Exceptions\BniException` (a `RuntimeException`):
+`BniApiException` (BNI API / access-token errors; `bniCode`, `response`) and `BniConfigException`
+(missing or invalid keys/credentials). Catch `BniException` to handle both.
