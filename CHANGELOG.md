@@ -2,6 +2,19 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [2.3.0] - 2026-12-26
+
+### Added
+- `docs/openapi.json`: OpenAPI 3.1 spec of every route (generated with dedoc/scramble 0.13.55 via Testbench,
+  `tools/openapi.php`). QRIS/SNAP routes list `X-SIGNATURE` in `x-signature-header`; mock routes are included.
+- `composer openapi` (regenerate) and `composer openapi:check` (fails on drift; CI, PHP 8.4/Laravel 13 cell).
+- PHPDoc and Scramble attributes (`BodyParameter`, `HeaderParameter`, `Response`) on the callback/token/mock
+  controllers to document headers and the BniEnc / raw-JSON bodies. Attributes are inert at runtime (dedoc/scramble
+  is a dev dependency only).
+
+### Removed
+- Postman collection (`postman/`); use `docs/openapi.json` instead.
+
 ## [2.2.0] - 2026-12-26
 
 ### Fixed

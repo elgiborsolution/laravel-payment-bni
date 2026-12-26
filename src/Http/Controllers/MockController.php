@@ -10,6 +10,11 @@ class MockController extends Controller
 {
     use LogsBniControllerActivity;
 
+    /**
+     * Mock VA create (local development only, `bni.routes.mock`).
+     *
+     * Returns canned responses; never enable in production.
+     */
     public function createVa(Request $request)
     {
         $startedAt = microtime(true);
@@ -44,6 +49,11 @@ class MockController extends Controller
         }
     }
 
+    /**
+     * Mock VA update (local development only, `bni.routes.mock`).
+     *
+     * Returns canned responses; never enable in production.
+     */
     public function updateVa(Request $request)
     {
         $startedAt = microtime(true);
@@ -78,6 +88,11 @@ class MockController extends Controller
         }
     }
 
+    /**
+     * Mock VA inquiry (local development only, `bni.routes.mock`).
+     *
+     * Returns canned responses; never enable in production.
+     */
     public function inquiryVa(Request $request)
     {
         $startedAt = microtime(true);
