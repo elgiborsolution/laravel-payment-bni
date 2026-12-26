@@ -2,10 +2,22 @@
 
 All notable changes to this project are documented here. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [2.1.1] - 2026-12-26
+
+### Fixed
+- `--tag=bni-migrations` did not publish the 2.1.0 `qris_reference_no` index migration. The tag now publishes the whole
+  `database/migrations` directory, so every package migration is covered (test added).
+- 2.1.0 upgrade note: migrations are publish-only, so `php artisan migrate` alone does nothing. Run
+  `php artisan vendor:publish --tag=bni-migrations` then `php artisan migrate` (already-published files are skipped).
+
+### Added
+- `AGENTS.md`, `CLAUDE.md` and `llms.txt`: package reference for developers and AI agents (API, routes, events,
+  callback verification / idempotency / amount rules, app-side accounting journals).
+
 ## [2.1.0] - 2026-12-26
 
 ### Added
-- Migration adding an index on `bni_billings.qris_reference_no` (QRIS notify / payment lookups no longer scan the table). Run `php artisan migrate`.
+- Migration adding an index on `bni_billings.qris_reference_no` (QRIS notify / payment lookups no longer scan the table). Run `php artisan vendor:publish --tag=bni-migrations` then `php artisan migrate` (see 2.1.1: the tag missed this file in 2.1.0).
 - `BniException` base exception (extends `RuntimeException`) and `BniConfigException` for missing/invalid keys or credentials.
 
 ### Changed

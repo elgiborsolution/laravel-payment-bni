@@ -1,0 +1,123 @@
+# elgibor-solution/laravel-payment-bni
+
+Laravel package for BNI eCollection Virtual Account (BniEnc) and BNI QRIS SNAP BI (MPM): outbound clients, verified + idempotent payment callbacks, a `bni_billings` mirror and a reconcile command. Namespace `ESolution\BNIPayment`.
+
+## Install
+
+```bash
+composer require elgibor-solution/laravel-payment-bni
+php artisan vendor:publish --tag=bni-config        # config/bni.php
+php artisan vendor:publish --tag=bni-migrations    # REQUIRED: migrations are publish-only
+php artisan migrate
+```
+
+- Migrations are **publish-only** (the provider does not auto-load them): run `vendor:publish --tag=bni-migrations` then `migrate`, again after every upgrade that adds a migration. Multi-tenant apps (stancl/tenancy) run them in every tenant DB (`tenants:migrate`).
+- Routes and the `bni:reconcile` command are registered automatically.
+- Required env: VA `BNI_CLIENT_ID`, `BNI_VA_SECRET` (without it every VA notification is rejected), `BNI_VA_PREFIX`; QRIS `BNI_SNAP_CLIENT_ID`, `BNI_SNAP_CLIENT_SECRET`, `BNI_SNAP_PARTNER_ID`, `BNI_SNAP_PRIVATE_KEY_PATH`, `BNI_QRIS_MERCHANT_ID`, `BNI_QRIS_TERMINAL_ID`; inbound SNAP clients in `bni.callback`.
+
+## Public API
+
+- `ESolution\BNIPayment\Clients\BniVaClient` (`app(BniVaClient::class)`):
+  - `createVa(array $payload, $clientId = '', $prefix = '', $secret = ''): array` — create billing, upserts `BniBilling` by `trx_id`.
+  - `updateVa(array $payload, $clientId = '', $prefix = '', $secret = ''): array`
+  - `inquiryVa(string $trxId, ?string $clientId = null, $prefix = '', $secret = ''): array`
+- `ESolution\BNIPayment\Clients\BniQrisClient` (`new BniQrisClient(array $config = [])`):
+  - `generateQr(array $payload): array` — dynamic QR MPM; upserts `BniBilling` (`trx_id` = `partnerReferenceNo`, `qris_reference_no` = BNI `referenceNo`).
+  - `queryPayment(string|array $payloadOrReferenceNo, $serviceCode = 51): array` — query status; settles the bill through `BniBillingSettler`.
+  - `createDynamic()` / `inquiryStatus()` — deprecated aliases.
+- `ESolution\BNIPayment\Services\BniSnapAuth::getAccessToken(bool $forceRefresh = false): string`, `buildRequestSignature(...)`, `signWithPrivateKey(string): string`.
+- `ESolution\BNIPayment\Services\BniEnc::encrypt(array $data, $cid, $secret)` / `decrypt($str, $cid, $secret)` — BNI eCollection payload cipher.
+- `ESolution\BNIPayment\Services\BniBillingSettler::apply(...)` — the only code path that marks a bill paid (row lock, status + amount rule, events after commit).
+- Models: `BniBilling` (`bni_billings`, unique `trx_id`), `BniCallbackLog` (`bni_callback_logs`, unique `external_id`), `BniPaymentLog` (`bni_payment_logs`, audit).
+- Command: `php artisan bni:reconcile {--limit=100}` — inquires unpaid bills, settles paid ones, fires `BniBillingExpired`. Auto-scheduled on `bni.schedule.cron` with `onOneServer()` when `bni.schedule.enabled`.
+- Exceptions: `BniException` (base, `RuntimeException`), `BniApiException` (`bniCode`, `response`), `BniConfigException`.
+
+### Routes (all provider callbacks: public, authenticated in the controller, middleware `bni.routes.middleware` = `['api']`)
+
+| Method | Path | Ability | Purpose |
+|---|---|---|---|
+| POST | `{prefix}/bni/va/callback` | none (BniEnc decrypt with `bni.va_callback` secret) | VA payment notification |
+| POST | `{prefix}/bni/va/payment-notification` | none (same) | VA payment notification (same handler behaviour) |
+| POST | `{prefix}/bni/qris/callback` | none (Bearer + `X-SIGNATURE` + `X-TIMESTAMP`) | QRIS MPM notify |
+| POST | `/api/bni/{tenantId}/snap/v1.0/access-token/b2b` | none (RSA `X-SIGNATURE` + `X-TIMESTAMP`) | Issue SNAP B2B token to BNI |
+| POST | `/api/bni/{tenantId}/snap/v1.0/qr/qr-mpm-notify` | none (as QRIS callback) | QRIS MPM notify, tenant-aware |
+| POST/PUT | `/bni/va/mock-create`, `/bni/va/mock-update`, `/bni/va/mock-inquiry` | none | Only when `BNI_MOCK_ROUTES=true` (local dev) |
+
+`{prefix}` = `bni.routes.prefix`. `{tenantId}` initializes stancl/tenancy (`config('tenancy.tenant_model')`) when `tenancy()` exists.
+
+## Config (`config/bni.php`, key `bni`)
+
+| Key | Meaning |
+|---|---|
+| `hostname`, `hostname_staging`, `port`, `origin` | eCollection (VA) host |
+| `client_id`, `secret`, `prefix` | VA credentials (used by `bni:reconcile`) |
+| `timeout`, `verify_ssl`, `oauth_timeout_minutes` | Outbound HTTP / issued-token lifetime |
+| `routes` | `prefix`, `middleware` (callbacks), `mock` (dev-only mock routes) |
+| `callback_timestamp_tolerance` | Max `X-TIMESTAMP` skew in seconds (default 300) |
+| `va_callback` | `client_id => secret` for decrypting VA notifications; unknown clients rejected |
+| `snap` | QRIS SNAP base URLs, version, client id/key/secret, partner id, key paths, `signature_type` (1 HMAC+token, 2 RSA) |
+| `qris` | Merchant/terminal id and SNAP paths |
+| `schedule` | `enabled`, `cron` for `bni:reconcile` |
+| `logging` | `enabled`: controller request/response logs (masked) |
+| `callback` | Inbound SNAP clients keyed by `X-CLIENT-KEY` (`client_secret`, `public_key_path`, `signature_type`) |
+
+## Permissions
+
+None. All routes are provider callbacks authenticated by signature/encryption; there are no admin or app-facing routes (VA/QRIS creation is done in PHP).
+
+## Events (`ESolution\BNIPayment\Events\`)
+
+| Event | When | Payload |
+|---|---|---|
+| `BniPaymentReceived` | New (non-duplicate) verified VA notification, after commit | `array $payload` (decrypted VA data: `trx_id`, `payment_amount`, `payment_ntb`, `cumulative_payment_amount`, `datetime_payment`, ...), `int $apiCallId` (`bni_payment_logs.id`) |
+| `BniBillingPaid` | Bill marked paid (callback, reconcile or `queryPayment`), once, after commit | `BniBilling $billing`, `$tenantId` (null unless tenant route) |
+| `BniPaymentMismatch` | Success status but amount fails the `billing_type` rule; bill stays unpaid | `BniBilling $billing`, `string $paidAmount`, `array $payload`, `$tenantId` |
+| `BniBillingExpired` | `bni:reconcile` sees an expired bill | `BniBilling $billing` |
+
+**The paid event is `BniBillingPaid`.** Listen to it (not `BniPaymentReceived`) to mark your invoice paid.
+
+### Callback behaviour
+
+- **Signature verification** before any DB write or event: VA = payload must BniEnc-decrypt with the client's secret from `bni.va_callback` (else `401 {"status":"999"}`); QRIS = Bearer token issued by the access-token route + `X-SIGNATURE` (HMAC-SHA512 for `signature_type` 1, SHA256withRSA for 2; checked over the raw body, timing-safe) + fresh `X-TIMESTAMP`, IDR only (else SNAP error `responseCode`).
+- **Idempotency key**: `bni_callback_logs.external_id` (unique) = `va:{trx_id}:{payment_ntb}` or `qris:{originalReferenceNo}:{latestTransactionStatus}`. A redelivery hits the unique constraint and returns success with no side effects.
+- **Amount check**: the paid amount is compared with the stored `bni_billings.trx_amount` with bcmath per `billing_type` (`c`/qris exact, `o` any > 0, `m`/`n` >=, `x` <=, `i` cumulative >=). Failure fires `BniPaymentMismatch`, never `BniBillingPaid`.
+- **Payment request id** = `BniBilling::$trx_id` (VA `trx_id` you sent to `createVa`, or QRIS `partnerReferenceNo`).
+
+### Accounting journals (app responsibility)
+
+There is no payment-to-accounting bridge package (company decision). Apps write their own journals in a listener on `BniBillingPaid`, keyed on the payment request id `$event->billing->trx_id` (e.g. unique journal reference), so a replay or a second settle path can never post twice. Use `$event->billing->payment_amount` (decimal string) with bcmath.
+
+## Testing in apps
+
+No fake yet. Outbound: `Http::fake` for the eCollection host (`https://api.bni-ecollection.com`, staging `apibeta.bni-ecollection.com`) and the SNAP base URL (`https://merchant-api.qris-bni.com/apisnap/*`). Inbound VA: post a real encrypted body:
+
+```php
+config(['bni.va_callback' => ['320' => 'secret']]);
+BniBilling::create(['trx_id' => 'INV-1', 'trx_amount' => '150000', 'billing_type' => 'c']);
+Event::fake([BniBillingPaid::class]);
+$this->postJson('/bni/va/callback', ['client_id' => '320', 'data' => BniEnc::encrypt(
+    ['trx_id' => 'INV-1', 'payment_amount' => '150000', 'payment_ntb' => 'NTB-1'], '320', 'secret')])
+    ->assertJson(['status' => '000']);
+Event::assertDispatchedTimes(BniBillingPaid::class, 1);
+```
+
+QRIS signing helpers: see `tests/CallbackSecurityTest.php` (`qrisToken()`, `sign()`, `notify()`).
+
+## Invariants (do not break)
+
+- Callbacks authenticate before any side effect; fail closed on unknown client / bad signature / stale timestamp.
+- Idempotency via unique `bni_callback_logs.external_id`; repeat = no-op success.
+- Bills become paid only via `BniBillingSettler` (row lock, status + amount rule, `BniBillingPaid` once after commit).
+- Money: decimal strings + bcmath, never float. Inquiry responses never overwrite stored `trx_amount`.
+- BniEnc ciphertext is never logged or stored next to plaintext. Secrets/tokens masked in logs; issued tokens stored as SHA-256.
+- Outbound calls use `bni.timeout` and are never retried.
+- Released migrations are immutable: schema changes get a new, rerun-safe (guarded) migration; publish tag `bni-migrations` must cover every migration file (tested).
+- Mock routes stay off unless `BNI_MOCK_ROUTES=true`.
+
+## Working on this repo
+
+- `composer test` (PHPUnit + Orchestra Testbench, sqlite in-memory), `composer validate --strict`, `composer audit`.
+- Tests in `tests/` (`CallbackSecurityTest`, `AmountMatchTest`, `InquirySettlementTest`, `OutboundClientTest`, `MigrationTest`).
+- CI (`.github/workflows/ci.yml`): PHP 8.3 / Laravel 12 and PHP 8.4 / Laravel 13.
+- Versioning: SemVer, tags without prefix (e.g. `2.1.0`). Every change gets a `CHANGELOG.md` entry. Breaking change = next major + README "Upgrading".
+- Postman collection: `postman/BNI Payment.postman_collection.json`.

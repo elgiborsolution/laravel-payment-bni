@@ -6,7 +6,9 @@ use ESolution\BNIPayment\Exceptions\BniApiException;
 use ESolution\BNIPayment\Exceptions\BniConfigException;
 use ESolution\BNIPayment\Exceptions\BniException;
 use ESolution\BNIPayment\Services\BniSnapAuth;
+use ESolution\BNIPayment\BNIPaymentServiceProvider;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\ServiceProvider;
 
 class MigrationTest extends TestCase
 {
@@ -24,6 +26,21 @@ class MigrationTest extends TestCase
         $migration->up();
         $migration->up(); // guarded: safe to re-run
         $this->assertTrue(Schema::hasIndex('bni_billings', ['qris_reference_no']));
+    }
+
+    public function test_migrations_tag_publishes_every_package_migration(): void
+    {
+        $paths = ServiceProvider::pathsToPublish(BNIPaymentServiceProvider::class, 'bni-migrations');
+
+        $published = [];
+        foreach (array_keys($paths) as $from) {
+            $published = array_merge($published, is_dir($from) ? glob(rtrim($from, '/') . '/*.php') : [$from]);
+        }
+        $published = array_map('realpath', $published);
+
+        foreach (glob(__DIR__ . '/../database/migrations/*.php') as $file) {
+            $this->assertContains(realpath($file), $published, basename($file) . ' is not publishable via bni-migrations');
+        }
     }
 
     public function test_exceptions_share_a_package_base(): void

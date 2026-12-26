@@ -24,13 +24,16 @@ Laravel package to integrate **BNI Virtual Account / eCollection** and **BNI QRI
 composer require elgibor-solution/laravel-payment-bni
 ```
 
-Publish config & migration:
+Publish config & migrations, then migrate. Migrations are **publish-only** (not auto-loaded), so always run
+`vendor:publish --tag=bni-migrations` then `migrate`, also after upgrading to a version that adds a migration:
 
 ```bash
-php artisan vendor:publish --provider="ESolution\BNIPayment\BNIPaymentServiceProvider"
-php artisan vendor:publish --provider="ESolution\BNIPayment\BNIPaymentServiceProvider" --tag=bni-migrations
+php artisan vendor:publish --tag=bni-config
+php artisan vendor:publish --tag=bni-migrations
 php artisan migrate
 ```
+
+See [AGENTS.md](AGENTS.md) for a compact reference (API, routes, events, invariants).
 
 ---
 
@@ -486,6 +489,16 @@ Callback routes use `bni.routes.middleware` (default `['api']`).
 'callback' => [                                              // SNAP / QRIS inbound clients
     '<X-CLIENT-KEY>' => ['client_secret' => '...', 'public_key_path' => 'storage/keys/bni.pem', 'signature_type' => 1],
 ],
+```
+
+## ⬆️ Upgrading to 2.1
+
+Publish the new index migration, then migrate (`migrate` alone does nothing: migrations are publish-only; 2.1.0's tag
+missed this file, fixed in 2.1.1):
+
+```bash
+php artisan vendor:publish --tag=bni-migrations
+php artisan migrate
 ```
 
 ## ⬆️ Upgrading to 2.0
