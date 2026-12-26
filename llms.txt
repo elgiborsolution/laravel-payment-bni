@@ -1,0 +1,20 @@
+# elgibor-solution/laravel-payment-bni
+
+> Laravel 12/13 package (PHP 8.2+) for BNI eCollection Virtual Account (BniEnc) and BNI QRIS SNAP BI (MPM). Outbound clients create VA / dynamic QR and query status; public callback routes verify BNI encryption or SNAP signatures, dedupe on a unique callback id, check the amount with bcmath against the stored bill, and fire `BniBillingPaid` once. Includes a `bni_billings` mirror and a `bni:reconcile` command.
+
+- Migrations are publish-only: `php artisan vendor:publish --tag=bni-migrations` then `php artisan migrate`.
+- No permissions: all routes are provider callbacks.
+- Paid event: `ESolution\BNIPayment\Events\BniBillingPaid` (`$billing`, `$tenantId`). Apps write their own accounting journals in a listener keyed on `$billing->trx_id`.
+
+## Docs
+
+- [README](https://github.com/elgiborsolution/laravel-payment-bni/blob/main/README.md): install, config, VA / QRIS usage, security, upgrading
+- [AGENTS.md](https://github.com/elgiborsolution/laravel-payment-bni/blob/main/AGENTS.md): API, routes, events, callback rules, invariants
+- [CHANGELOG](https://github.com/elgiborsolution/laravel-payment-bni/blob/main/CHANGELOG.md)
+- [Config](https://github.com/elgiborsolution/laravel-payment-bni/blob/main/config/bni.php)
+- [Routes](https://github.com/elgiborsolution/laravel-payment-bni/blob/main/routes/api.php)
+
+## Optional
+
+- [Postman collection](https://github.com/elgiborsolution/laravel-payment-bni/blob/main/postman/BNI%20Payment.postman_collection.json)
+- [Callback tests](https://github.com/elgiborsolution/laravel-payment-bni/blob/main/tests/CallbackSecurityTest.php): signing / encryption examples

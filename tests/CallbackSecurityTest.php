@@ -348,6 +348,24 @@ class CallbackSecurityTest extends TestCase
         Event::assertNotDispatched(self::MISMATCH_EVENT);
     }
 
+    public function test_va_installment_paid_stores_cumulative_amount(): void
+    {
+        Event::fake();
+        BniBilling::where('trx_id', 'VA-1')->update(['billing_type' => 'i']);
+        $send = fn (array $o) => $this->postJson('/bni/va/callback', ['client_id' => self::VA_CLIENT, 'data' => BniEnc::encrypt($this->vaPayload($o), self::VA_CLIENT, self::VA_SECRET)])->assertOk();
+
+        $send(['payment_amount' => '40000', 'cumulative_payment_amount' => '40000', 'payment_ntb' => 'NTB-A']);
+        $send(['payment_amount' => '60000', 'cumulative_payment_amount' => '100000', 'payment_ntb' => 'NTB-B']);
+        $this->assertSame('100000', BniBilling::where('trx_id', 'VA-1')->first()->payment_amount);
+
+        $send(['payment_amount' => '50000', 'cumulative_payment_amount' => '150000', 'payment_ntb' => 'NTB-C']);
+        $bill = BniBilling::where('trx_id', 'VA-1')->first();
+        $this->assertNotNull($bill->paid_at);
+        $this->assertSame('150000', $bill->payment_amount);
+        $this->assertSame('NTB-C', $bill->payment_ntb);
+        Event::assertDispatchedTimes(BniBillingPaid::class, 1);
+    }
+
     // ---------- routes ----------
 
     public function test_mock_routes_are_disabled_by_default(): void
